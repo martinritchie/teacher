@@ -15,6 +15,7 @@ from typer.testing import CliRunner
 
 from teacher.cli import app
 
+BIG_PICTURE = "A song goes in and its guitar comes out."
 PDF = next((Path(__file__).parents[2] / "papers").glob("CALM*/*.pdf"))
 DATA = Path(__file__).parents[2] / "tests/data"
 PDF_MARKDOWN = DATA / "calm.md"  # MinerU's Markdown of PDF
@@ -26,7 +27,7 @@ SHORT_MARKDOWN = (
 SMALL_MODEL = "Qwen/Qwen3-0.6B"  # only its tokenizer is downloaded
 
 
-PHASES = {"# Introduction Writer": "introduction", "# Credits Reader": "credits", "# Contributions Writer": "contributions", "# Notes Writer": "notes", "# Method Planner": "outline", "# Component Detailer": "detail", "# Method Writer": "method", "# Listener": "reconstruct", "# Method Checker": "check", "# Section Splitter": "split", "# Fact Judge": "judge", "# Leaf Note Taker": "leaf notes", "# Notes Verifier": "notes check", "# Grounding Checker": "grounding", "# Parse Judge": "parse"}  # fmt: skip
+PHASES = {"# Introduction Writer": "introduction", "# Credits Reader": "credits", "# Contributions Writer": "contributions", "# Notes Writer": "notes", "# Method Planner": "outline", "# Component Detailer": "detail", "# Method Writer": "method", "# Concept Writer": "method", "# Intuition Writer": "intuition", "# Implementation Writer": "implementation", "# Big Picture Writer": "big picture", "# Listener": "reconstruct", "# Method Checker": "check", "# Section Splitter": "split", "# Fact Judge": "judge", "# Leaf Note Taker": "leaf notes", "# Notes Verifier": "notes check", "# Grounding Checker": "grounding", "# Parse Judge": "parse"}  # fmt: skip
 
 
 DIGITS = "zero one two three four five six seven eight nine".split()
@@ -121,7 +122,8 @@ def method(components):
 
 
 def targets(llm):
-    return [int(re.findall(r"about (\d+) words", c.prompt)[0]) for c in llm.of("method")]  # fmt: skip
+    words = lambda c: int(re.findall(r"about (\d+) words", c.prompt)[0])  # noqa: E731
+    return [sum(map(words, calls)) for calls in zip(*(llm.of(p) for p in ("method", "intuition", "implementation")))]  # fmt: skip
 
 
 def paragraphs(tts):

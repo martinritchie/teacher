@@ -1,0 +1,45 @@
+{
+  "bs-roformer-2309.02612": [
+    "The input mixture is turned into a complex spectrogram with a short-time Fourier transform.",
+    "The frequency axis is split into bands of uneven width, narrower at low frequencies than at high frequencies.",
+    "Each band, in each frame, becomes one feature vector, so the Transformers work on a grid of vectors: one per frame per band.",
+    "The Transformer blocks alternate between attending along time within each band and attending across bands within each frame.",
+    "The Transformers use rotary position embeddings.",
+    "The output is a complex mask, built band by band.",
+    "The mask is multiplied with the mixture's spectrogram.",
+    "An inverse short-time Fourier transform turns the masked spectrogram back into a waveform.",
+    "The loss combines an error on the waveform with an error on the spectrogram.",
+    "Training examples are made by adding together randomly chosen stems.",
+    "Splitting into bands lets the model learn separate representations for different frequency ranges.",
+    "Rotary position embeddings are used because absolute position embeddings may not keep their scale through the repeated switching between time and band attention.",
+    "A complex mask is used so that both the magnitude and the phase of the source are recovered."
+  ],
+  "calm-2510.27688": [
+    "An autoencoder compresses each chunk of several tokens into one continuous vector, and its decoder recovers the tokens from that vector.",
+    "The autoencoder is trained so that its decoder tolerates noise in the vector.",
+    "A Transformer language model predicts the next chunk's vector instead of the next token.",
+    "The Transformer's input at each step is built from the previous chunk's tokens, not from the previous vector.",
+    "A generative head turns the Transformer's hidden state plus random noise into the predicted vector in a single step.",
+    "The generative head is trained with an energy loss computed from samples, with no likelihood.",
+    "Each predicted vector is decoded by the autoencoder into the next chunk of tokens.",
+    "Models are compared with BrierLM, a score estimated from samples alone.",
+    "Temperature sampling works without probabilities, by drawing several samples and accepting only when they agree.",
+    "Predicting one vector per chunk cuts the number of generation steps by the chunk size.",
+    "The autoencoder must tolerate noise because the language model's predicted vectors are never exact.",
+    "A likelihood-free loss is needed because the model gives no probability for a continuous vector."
+  ],
+  "i-jepa-2301.08243": [
+    "The image is split into patches.",
+    "A target encoder processes the whole image, and the targets are taken from its output.",
+    "Several small target blocks are sampled from the image.",
+    "One large context block is sampled, with any part that overlaps a target block removed.",
+    "A context encoder processes only the context patches.",
+    "A predictor takes the context encoder's output plus positional mask tokens and predicts the target blocks' representations.",
+    "The loss is the distance between predicted and target representations.",
+    "The target encoder's weights are a moving average of the context encoder's, not trained by gradients.",
+    "Prediction happens in representation space, not in pixel space.",
+    "Predicting representations instead of pixels lets the model ignore unpredictable pixel detail and learn more semantic features.",
+    "The target blocks are large enough to carry semantic content and the context block informative enough to predict them.",
+    "The method needs no hand-crafted data augmentations."
+  ]
+}
