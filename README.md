@@ -31,7 +31,11 @@ Everything runs locally on one NVIDIA GPU (developed on an RTX 5070 Ti, 16 GB), 
    - **Introduction**: what the work is about, the idea at its heart and what it shows, paraphrased from the abstract (or, for a blog post, its opening). An abstract is the authors' own text, so it is never read out: an introduction that copies eight or more of its words in a row is written again.
    - **Authors**: from the text of the PDF's first page (pdfium, not MinerU, so first-page footnotes are kept) or a post's byline, the authors grouped by institution, and anyone the front page explicitly thanks. A name not on the page is sent back.
    - **Contributions**: from what was heard, the paper's introduction and conclusion, each contribution in plain English (the problem, what was done before, what is new), for a listener who knows ML but not the subfield.
-   - **How it works**, so that the listener could implement it. The source is split at its headings into sections ([semchunk](https://github.com/isaacus-dev/semchunk) splits any over `--chunk` tokens); a note-taker summarises each, and a planner (thinking on) outlines the method as a glossary of plain names and two to seven components, each naming the sections it draws on. For each component, a detailer (thinking on) rewrites its inputs, steps and outputs from the full text of those sections, and one part, its own chapter, is written from it. Numbers in digits are spelled out in code (`spell_numbers`); a part that still has a word with a symbol in it (such as 1/n) is rewritten once. A round-trip check, in which a listener writes pseudocode from the narration alone and a checker compares it with the source, is off by default (`CHECK_PARTS` in `part.py`): see [The part loop](#the-part-loop).
+   - **How it works**, so that the listener could implement it. The source is split at its headings into sections ([semchunk](https://github.com/isaacus-dev/semchunk) splits any over `--chunk` tokens); a note-taker summarises each, and a planner (thinking on) outlines the method as a glossary of plain names and two to seven components, each naming the sections it draws on. For each component, a detailer (thinking on) rewrites it from the full text of those sections as a concept first and an implementation second: what it does to the data, why (with the source's own sentence for it; a reason the source does not give is dropped in code), an intuition, the standard building blocks it uses, and a naive implementation of at most five steps. Then:
+     - **The big picture**, its own chapter, follows one input through the whole pipeline as concepts, written from the checked components so it cannot skip a step.
+     - **One chapter per component**, in three narrow calls, each continuing the last: the concept and why, the intuition, then the naive implementation, naming standard pieces (an MLP, a Transformer layer) rather than explaining them, and closing on what it hands on.
+
+     Numbers in digits are spelled out in code (`spell_numbers`). A call whose text still has a word with a symbol in it (such as 1/n), a shape read as letters ("T times N times D") or more than three numbers is rewritten once. [`teacher recall`](#recall-what-a-listener-keeps) measures how much of the method a listener keeps.
 3. **Speak**: [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) (82M, Apache-2.0) reads each paragraph in-process, on the GPU (about 15 seconds for an episode, model load included; on a CPU about 4 times real time), with the preset voice `am_michael` (`--voice`). Nothing about the voice is sampled, so it stays the same from paragraph to paragraph: on the Jeva episode its pitch varied 0.8 semitones from phrase to phrase, against 2.0 for the Qwen3-TTS voice it replaced, which drifted between requests. The script is Markdown with a `## ` heading per chapter; the MP3 gets a longer pause before each chapter and an ID3 chapter table (`CHAP` frames), which podcast apps show and skip between.
 
 ### Models and agents
@@ -59,9 +63,12 @@ Both diagrams are drawn in [Excalidraw](https://excalidraw.com). Each SVG in `do
 | Splitter | `tree/splitter` | thinking | `Split` |
 | Note-taker | `tree/note_taker` | writing | `Notes` |
 | Notes verifier | `tree/notes_verifier` | thinking | `Problems` |
-| Writer | `part/writer` | writing | text |
+| Big picture writer | `episode/big_picture` | writing | text |
+| Concept, intuition and implementation writers | `part/concept`, `part/intuition`, `part/implementation` | writing | text |
+| Writer (outline tree) | `part/writer` | writing | text |
 | Listener | `part/listener` | writing | `Reconstruction` |
 | Checker | `part/checker` | thinking | `Problems` |
+| Episode listener (`teacher recall`) | `judge/recall` | writing, `settings.JUDGE_MODEL` | text |
 | Judge | `judge/judge` | thinking, `settings.JUDGE_MODEL` (Qwen3-14B) | `Verdict` |
 | Grounding checker | `judge/grounding` | thinking, `settings.JUDGE_MODEL` | `Problems` |
 
@@ -189,6 +196,17 @@ uv run teacher outline paper.pdf --server http://127.0.0.1:8000       # a new tr
 `evals/cases.json` lists nodes of two papers, each with three to six facts its narration must state; `evals/trees/` holds the outline trees they come from, kept fixed so runs are comparable. `teacher eval` narrates each node with `--model`, then a fixed judge (`settings.JUDGE_MODEL`, whatever model narrates) checks one fact per call: `stated`, `missing` or `contradicted`, with a quote from the narration that code checks is really there, sentence by sentence. A verdict whose quote is not in the narration counts as missing. The judge is the local Qwen3-14B, on the narrator's own server, so evals need no API; `--judge claude-sonnet-5-5` judges with Claude instead. Scores from the two judges are not comparable.
 
 The judge was chosen with `teacher judge-bench`, which replays 883 verdicts Claude gave in earlier evals (`evals/judge-reference.jsonl`) through a candidate and reports agreement, Cohen's kappa (agreement beyond what the two verdict mixes give by chance) and per-verdict recall and precision, with every disagreement written out. The set is split by fact into `--split dev`, for tuning the judge prompt, and `--split test`, scored once at the end. On the test half Qwen3-14B agrees with Claude on 92% of facts, kappa 0.63, and is stricter: about four in ten of the facts it calls missing, Claude called stated. It shows no preference for its own narrations. Laya, Liquid's d1-2B (zero-shot) and Nemotron 3.5 Bolt E4B agreed less (kappa 0.23 to 0.55). The score varies from run to run, because each run writes new narrations, so judge a prompt change by a clear shift in the total, not by single facts. `--note-rounds 0` turns off the notes verifier, to measure what it adds. `--model claude-sonnet-5-5` narrates with Claude instead of the local model: a ceiling run, to see how much of the gap is the model and how much the prompts. Model calls in flight are capped at `PARALLEL` across all threads.
+
+### Recall: what a listener keeps
+
+`teacher eval` counts facts stated, so a narration that reads out every layer and setting scores well, yet is hard to follow from one listen. `teacher recall` measures the other side. A listener model reads a whole episode script and retells the method, how it is trained and why each part is there, in at most ten sentences and only from what the episode said. The judge then checks each of the paper's key ideas and reasons (`evals/recall.json`, written from the papers, nine to thirteen each) against the method chapters (**said**) and against the retelling (**kept**, over three retellings); an idea said but not kept is **buried**. The table also shows the method chapters' length and how many numbers they read out.
+
+```bash
+uv run teacher recall                                   # every episode in evals/recall.json
+uv run teacher recall episodes/bs-roformer-2309.02612.md --server http://127.0.0.1:8000   # one; its file name is its key
+```
+
+A model keeps more than a person on one listen, so it undercounts burying, and one script is one sample: differences of two ideas are within noise.
 
 ## Development
 
