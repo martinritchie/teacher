@@ -32,6 +32,7 @@ def test_pdf_in_script_and_audio_out(episode_run):
         "Introduction",
         "Authors",
         "Contributions",
+        "The big picture",
         "Piece 1",
     ]
     assert (out / f"{PDF.stem}.mp3").read_bytes()[:3] == b"ID3"

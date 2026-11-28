@@ -32,6 +32,7 @@ from teacher.settings import (
     SAMPLE_RATE,
 )
 from teacher.testing import (
+    BIG_PICTURE,
     CONTRIBUTIONS,
     CREDITS,
     INTRODUCTION,
@@ -154,6 +155,9 @@ def _llm(monkeypatch):
             "grounding": lambda: json.dumps({"problems": calls.unsupported.pop(0) if calls.unsupported else []}),
             "split": lambda: json.dumps({"subsections": [{"title": t, "starts_with": w} for t, w in calls.splits.get(block(prompt, "path").split(" > ")[-1], calls.splits.get("*", []))]}),
             "detail": lambda: (lambda d: d if isinstance(d, str) else json.dumps(d))(calls.details.pop(0) if calls.details else {"purpose": f"Purpose {k}.", "inputs": "x", "steps": [f"Detailed step {k}."], "outputs": "y"}),
+            "big picture": lambda: BIG_PICTURE,
+            "intuition": lambda: f"Intuition {spelled(k)}.",
+            "implementation": lambda: f"Implementation {spelled(k)}.",
             "method": lambda: calls.parts.pop(0) if calls.parts else f"Part {spelled(k)}.",
             "reconstruct": lambda: json.dumps({"pseudocode": f"Code {k}."}),
             "check": lambda: problems if isinstance(problems, str) else json.dumps({"problems": problems}),

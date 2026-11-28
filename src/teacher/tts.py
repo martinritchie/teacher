@@ -18,14 +18,27 @@ from teacher.settings import (
 )
 
 UNSPOKEN = re.compile(
-    r"\S*(?:[=%_\[\]{}^\\|~<>²³]|\d|[α-ωΑ-Ω])\S*"
+    r"\S*(?:[=%_\[\]{}^\\|~<>²³×]|\d|[α-ωΑ-Ω])\S*"
 )  # words TTS reads badly
+LETTER_SHAPE = re.compile(
+    r"\b[A-Z](?:'s)? (?:times|by) [A-Z]\b(?: (?:times|by) [A-Z]\b)*"
+)  # "T times N times D"
+
+
+_n = "one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|billion|point|zero"  # fmt: skip
+NUMBER = re.compile(
+    rf"\b(?:zero|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|billion)(?:(?:[ -]|,? and )(?:{_n}))*\b|\bone (?:{_n})(?:(?:[ -]|,? and )(?:{_n}))*\b",
+    re.I,
+)  # spoken numbers, but not a lone "one"
+MAX_NUMBERS = 3
 
 
 def unspoken(text: str) -> list[str]:
     """A problem naming each word with a symbol or digit in it, or none."""
     found = list(dict.fromkeys(UNSPOKEN.findall(text)))[:12]
-    return [f"Write these as they are spoken, with no symbols or digits: {', '.join(found)}"] if found else []  # fmt: skip
+    shapes = list(dict.fromkeys(LETTER_SHAPE.findall(text)))
+    return ([f"Write these as they are spoken, with no symbols or digits: {', '.join(found)}"] if found else []) + (  # fmt: skip
+        [f"Say what these shapes mean (e.g. 'one vector per band per frame'), not their letters: {', '.join(shapes)}"] if shapes else [])  # fmt: skip
 
 
 def spell_numbers(text: str) -> str:
