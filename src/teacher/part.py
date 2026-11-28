@@ -159,46 +159,41 @@ MOVES = {
 _moves = {m: agent(f"part/{m}") for m in MOVES}
 
 
-ANALOGY = re.compile(
-    r"\b(imagine|think of|picture (?:it|this|each)|like an? |as if|slices? of an?)",
-    re.I,
-)
-
-
-def explain(brief: Brief, parts: list[str], llm: Model) -> str:
-    """A chapter in three narrow calls, each continuing the last: the concept and why, the intuition, then a
-    naive implementation. Each is checked for symbols, letter shapes, too many numbers, analogies, and sentences
-    the chapter already said."""
-    done: list[str] = []
-    for move, share in MOVES.items():
-        values = dict(brief) | {"previous": _previous([*parts, *done]), "chapter": "\n\n".join(done), "words": max(round(brief.words * share), 20)}  # fmt: skip
-        done.append(ask_until(_moves[move], llm, lambda text: _problems(text, done), clean=_clean, **values).strip())  # fmt: skip
-    return "\n\n".join(d for d in done if d)
-
-
+ANALOGY = re.compile(r"\b(imagine|think of|picture (?:it|this|each)|(?:it'?s|is|are|works|acts) (?:just )?like|like (?:an?|weaving|slicing|cutting) |as if|slices? of an?|tapestry|jigsaw|puzzle)", re.I)  # fmt: skip
+FILLER = re.compile(r"\b(crucial|at the heart of|plays? an? (?:key|vital|central|crucial|important) role|without (?:it|this),? the model (?:would|might|could) (?:struggle|miss|lose|not)|more reliable|robust and efficient|state[- ]of[- ]the[- ]art)", re.I)  # fmt: skip
 SYMBOLIC = re.compile(
     r"\s*\([^()]*[×_^=\\][^()]*\)"
 )  # "(C×T×F_n)": a shape or formula in brackets
 
 
+def explain(brief: Brief, parts: list[str], llm: Model) -> str:
+    """A chapter in three narrow calls, each continuing the last: the concept and why, the intuition, then a
+    naive implementation. The intuition is skipped for a part with no worked example on its page, or with at
+    most one step (such as a standard transform). Each call is checked for symbols, letter shapes, too many
+    numbers and sentences the chapter already said; analogies and filler claims are cut in code."""
+    done: list[str] = []
+    for move, share in MOVES.items():
+        if move == "intuition" and (
+            not brief.component.intuition or len(brief.component.steps) <= 1
+        ):
+            continue
+        values = dict(brief) | {"previous": _previous([*parts, *done]), "chapter": "\n\n".join(done), "words": max(round(brief.words * share), 20)}  # fmt: skip
+        done.append(ask_until(_moves[move], llm, lambda text: _problems(text, done), clean=_clean, **values).strip())  # fmt: skip
+    return "\n\n".join(d for d in done if d)
+
+
 def _clean(text: str) -> str:
-    """Numbers in words, and a bracketed symbol expression said as such: what code can fix without a rewrite."""
-    return spell_numbers(SYMBOLIC.sub(" (a shape the paper gives in symbols)", text))
-
-
-FILLER = re.compile(r"\b(crucial|at the heart of|plays? an? (?:key|vital|central|crucial|important) role|without (?:it|this),? the model (?:would|might) (?:struggle|miss|lose)|more reliable|robust and efficient)\b", re.I)  # fmt: skip
+    """What code can fix without a rewrite: sentences with an analogy the paper does not make or a filler claim
+    are cut, a bracketed symbol expression is said as such, and numbers are spelled out."""
+    sentences = re.split(r"(?<=[.!?])\s+", text.strip())
+    kept = " ".join(
+        s for s in sentences if not ANALOGY.search(s) and not FILLER.search(s)
+    )
+    return spell_numbers(SYMBOLIC.sub(" (a shape the paper gives in symbols)", kept))
 
 
 def _problems(text: str, earlier: list[str]) -> list[str]:
-    filler = sorted({m.group(0) for m in FILLER.finditer(text)})
-    said = [f"Cut claims the paper does not make; keep only its own reasons ({', '.join(filler)})."] if filler else []  # fmt: skip
-    return spoken_problems(text) + _repeats(text, earlier) + _analogies(text) + said
-
-
-def _analogies(text: str) -> list[str]:
-    """An analogy the paper does not make ("like a slice of cake") explains nothing a listener can build."""
-    found = sorted({m.group(0).strip() for m in ANALOGY.finditer(text)})
-    return [f"No analogies or 'imagine': say what the data actually is and what happens to it ({', '.join(found)})."] if found else []  # fmt: skip
+    return spoken_problems(text) + _repeats(text, earlier)
 
 
 def _repeats(text: str, earlier: list[str]) -> list[str]:

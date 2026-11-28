@@ -24,12 +24,18 @@ class Verdict(BaseModel):
 
 _judge = agent("judge/judge", Verdict, thinks=True)
 _grounding = agent("judge/grounding", Problems, thinks=True)
+_gist = agent(
+    "judge/gist", Verdict, thinks=True
+)  # for a retelling, which keeps the point of an idea, not its details
 
 
-def judge(fact: str, narration: str, llm: Model) -> tuple[str, str, str]:
-    """(verdict, quote, flag); the flag says why a verdict was overruled, or is empty."""
+def judge(
+    fact: str, narration: str, llm: Model, gist: bool = False
+) -> tuple[str, str, str]:
+    """(verdict, quote, flag); the flag says why a verdict was overruled, or is empty. With `gist`, the narration
+    is a retelling, and keeping the idea's main point is enough."""
     fallback = Verdict(verdict="missing", quote="")
-    v = ask(_judge, llm, fallback, narration=narration, fact=fact)
+    v = ask(_gist if gist else _judge, llm, fallback, narration=narration, fact=fact)
     if v.verdict != "missing" and not _quoted(v.quote, narration):
         return (
             "missing",

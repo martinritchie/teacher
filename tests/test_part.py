@@ -37,3 +37,23 @@ def test_symbols_in_a_part_are_problems(llm, tts, tmp_path):
     assert "K=four" in block(rewrite, "problems")
     assert "ninety-nine point nine percent" in block(rewrite, "draft")
     assert not llm.of("check")  # no listener or checker by default (part.CHECK_PARTS)
+
+
+def test_a_part_with_one_step_or_no_example_has_no_intuition(llm, tts, tmp_path):
+    """A standard one-step part, or one whose page gives no worked example, is the concept then the build."""
+    one_step = component(1, [1]) | {"steps": ["Apply the inverse transform."]}
+    llm.components = [
+        one_step,
+        component(2, [2]) | {"intuition": ""},
+        component(3, [2]),
+    ]
+    llm.details = [one_step, component(2, [2]) | {"intuition": ""}, component(3, [2])]
+    run(PDF, "--out", tmp_path, "--no-audio")
+    assert len(llm.of("method")) == 3 and len(llm.of("intuition")) == 1
+
+
+def test_analogies_and_filler_are_cut_in_code():
+    from teacher.part import _clean
+
+    text = "It rebuilds the wave. It is like weaving a tapestry. This is crucial. Imagine a pie. It outputs audio."
+    assert _clean(text) == "It rebuilds the wave. It outputs audio."

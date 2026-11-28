@@ -268,9 +268,7 @@ def _detail(method: Method, chunks: list[str], llm: Model) -> tuple[Method, list
     ), sources
 
 
-METHOD_WORDS = (
-    1700  # the method chapters' total, about twelve minutes: more is heard but not kept
-)
+METHOD_WORDS = 1100  # the method chapters' total, about eight minutes; longer is heard but not kept
 
 
 def _from_wiki(wiki: Wiki) -> tuple[Method, list[str]]:
@@ -284,7 +282,7 @@ def _from_wiki(wiki: Wiki) -> tuple[Method, list[str]]:
         len(src.split()) ** 0.5 for src in sources
     ]  # longer sources get more words, but not in proportion
     words = [
-        min(max(round(METHOD_WORDS * w / sum(weights)), 150), MAX_PART_WORDS)
+        min(max(round(METHOD_WORDS * w / sum(weights)), 120), MAX_PART_WORDS)
         for w in weights
     ]
     components = [Component(name=wiki.concepts[k].name, purpose=p.what, why=p.why, why_quote=p.why_quote, intuition=p.intuition, inputs=p.inputs,
