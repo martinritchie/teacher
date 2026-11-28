@@ -1,31 +1,7 @@
 """A paper as a tree of sections of typed blocks (paper.py)."""
 
 from teacher.paper import from_markdown, from_mineru
-
-
-def block(kind, index, text, **extra):
-    return {
-        "type": kind,
-        "index": index,
-        "content": [{"type": "text", "content": text}],
-        **extra,
-    }
-
-
-RESULT = {"pages": [
-    {"page_idx": 0, "blocks": [
-        block("doc_title", 0, "A Paper"), block("text", 1, "Ada Lovelace"),
-        block("paragraph_title", 2, "2. METHOD"), block("text", 3, "Overview."),
-        block("paragraph_title", 4, "2.1. Encoder"),
-        {"type": "text", "index": 5, "content": [{"type": "text", "content": "Maps "}, {"type": "equation_inline", "content": "x"}, {"type": "text", "content": " to z."}]},
-        block("aside_text", 6, "arXiv:0000"),
-    ]},
-    {"page_idx": 1, "blocks": [
-        block("paragraph_title", 0, "2.1.1. Layers"), block("text", 1, "Two layers."),
-        block("paragraph_title", 2, "3. RESULTS"), block("text", 3, "It works."),
-        block("paragraph_title", 4, "4. REFERENCES"), block("ref_text", 5, "[1] Someone."),
-    ]},
-]}  # fmt: skip
+from teacher.testing import MINERU_RESULT as RESULT
 
 
 def test_sections_nest_by_their_numbers_and_stop_at_the_references():

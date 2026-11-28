@@ -27,7 +27,7 @@ SHORT_MARKDOWN = (
 SMALL_MODEL = "Qwen/Qwen3-0.6B"  # only its tokenizer is downloaded
 
 
-PHASES = {"# Introduction Writer": "introduction", "# Credits Reader": "credits", "# Contributions Writer": "contributions", "# Notes Writer": "notes", "# Method Planner": "outline", "# Component Detailer": "detail", "# Method Writer": "method", "# Concept Writer": "method", "# Intuition Writer": "intuition", "# Implementation Writer": "implementation", "# Big Picture Writer": "big picture", "# Listener": "reconstruct", "# Method Checker": "check", "# Section Splitter": "split", "# Fact Judge": "judge", "# Leaf Note Taker": "leaf notes", "# Notes Verifier": "notes check", "# Grounding Checker": "grounding"}  # fmt: skip
+PHASES = {"# Introduction Writer": "introduction", "# Credits Reader": "credits", "# Contributions Writer": "contributions", "# Notes Writer": "notes", "# Method Planner": "outline", "# Component Detailer": "detail", "# Method Writer": "method", "# Concept Writer": "method", "# Intuition Writer": "intuition", "# Implementation Writer": "implementation", "# Big Picture Writer": "big picture", "# Section Tagger": "tag", "# Concept Finder": "find", "# Parts Chooser": "parts", "# Part Assigner": "assign", "# Job Checker": "job", "# Concept Page Writer": "page", "# Pipeline Writer": "pipeline", "# Listener": "reconstruct", "# Method Checker": "check", "# Section Splitter": "split", "# Fact Judge": "judge", "# Leaf Note Taker": "leaf notes", "# Notes Verifier": "notes check", "# Grounding Checker": "grounding"}  # fmt: skip
 
 
 DIGITS = "zero one two three four five six seven eight nine".split()
@@ -226,3 +226,29 @@ def typer_exit():
     import typer
 
     return typer.Exit
+
+
+# A short paper as MinerU's typed blocks (ParseResult.to_dict()), for paper.py and the wiki path.
+def _block(kind, index, text, **extra):
+    return {
+        "type": kind,
+        "index": index,
+        "content": [{"type": "text", "content": text}],
+        **extra,
+    }
+
+
+MINERU_RESULT = {"pages": [
+    {"page_idx": 0, "blocks": [
+        _block("doc_title", 0, "A Paper"), _block("text", 1, "Ada Lovelace"),
+        _block("paragraph_title", 2, "2. METHOD"), _block("text", 3, "Overview."),
+        _block("paragraph_title", 4, "2.1. Encoder"),
+        {"type": "text", "index": 5, "content": [{"type": "text", "content": "Maps "}, {"type": "equation_inline", "content": "x"}, {"type": "text", "content": " to z."}]},
+        _block("aside_text", 6, "arXiv:0000"),
+    ]},
+    {"page_idx": 1, "blocks": [
+        _block("paragraph_title", 0, "2.1.1. Layers"), _block("text", 1, "Two layers."),
+        _block("paragraph_title", 2, "3. RESULTS"), _block("text", 3, "It works."),
+        _block("paragraph_title", 4, "4. REFERENCES"), _block("ref_text", 5, "[1] Someone."),
+    ]},
+]}  # fmt: skip

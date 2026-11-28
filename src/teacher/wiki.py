@@ -18,8 +18,9 @@ from pydantic import BaseModel, Field, create_model
 from pydantic_ai.models import Model
 
 from teacher.judge import _quoted
-from teacher.llm import agent, ask, parallel
+from teacher.llm import agent, ask, ask_until, parallel
 from teacher.paper import Section
+from teacher.part import MAX_SOURCE_CHARS
 
 
 class Tag(BaseModel):
@@ -40,8 +41,12 @@ class Merged(Found):
     members: list[int]  # numbers of the found names, from 1
 
 
+class Part(Found):
+    sections: list[str]
+
+
 class Parts(BaseModel):
-    parts: list[Found] = Field(json_schema_extra={"maxItems": 8})
+    parts: list[Part] = Field(json_schema_extra={"maxItems": 8})
 
 
 class Term(BaseModel):
@@ -61,6 +66,10 @@ class Page(BaseModel):
     terms: list[Term]
     numbers: list[str] = Field(json_schema_extra={"maxItems": 3})
     sources: list[str]
+
+
+class Job(BaseModel):
+    job: bool
 
 
 class Link(BaseModel):
@@ -86,9 +95,14 @@ class Wiki:
     problems: list[str]
 
 
+SETTINGS = re.compile(
+    r"\b(config|setting|setup|hyper-?param|implementation detail)", re.I
+)  # not a part
+NONE = "none of these"  # the assigner's answer for a name that does a job no chosen part does
 _tagger = agent("wiki/tag", Tag)
 _finder = agent("wiki/concepts", Concepts)
 _chooser = agent("wiki/parts", Parts, thinks=True)
+_job_checker = agent("wiki/job", Job)
 _writer = agent("wiki/page", Page, thinks=True)
 _orderer = agent("wiki/pipeline", Pipeline, thinks=True)
 
@@ -102,7 +116,7 @@ def build(top: list[Section], llm: Model) -> Wiki:
     about = {s.id: t.about for s, t in zip(sections, tags)}
     concepts = _parts(method, about, found, named, llm)
     homes = [[s for s in method if any(named[m - 1]["section"] == s.id for m in c.members if 0 < m <= len(named))] for c in concepts]  # fmt: skip
-    pages = parallel(lambda k: ask(_writer, llm, _empty(concepts[k]), parts=concepts, concept=concepts[k], sources=_sources(homes[k])), range(len(concepts)))  # fmt: skip
+    pages = parallel(lambda k: ask(_writer, llm, _empty(concepts[k]), parts=concepts, concept=concepts[k], covers=[named[m - 1] for m in concepts[k].members if 0 < m <= len(named)], sources=_sources(homes[k])[:MAX_SOURCE_CHARS]), range(len(concepts)))  # fmt: skip
     named_pages = [{"name": c.name, **p.model_dump()} for c, p in zip(concepts, pages)]
     pipeline = ask(_orderer, llm, Pipeline(order=[], links=[]), pages=named_pages)
     wiki = Wiki(sections, tags, concepts, homes, pages, pipeline, [])
@@ -110,28 +124,65 @@ def build(top: list[Section], llm: Model) -> Wiki:
     return wiki
 
 
-def _parts(
-    method: list[Section],
-    about: dict[str, str],
-    found: list[list[Found]],
-    named: list[dict],
-    llm: Model,
-) -> list[Merged]:
-    """The parts of the method, chosen in one call from the sections' outline; then each found name is put in one
-    part by its own small call, whose answer can only be one of the parts' names."""
-    outline = [{"number": s.number, "title": s.title, "about": about.get(s.id, ""), "names": [f.name for f in fs]} for s, fs in zip(method, found)]  # fmt: skip
-    parts = ask(_chooser, llm, Parts(parts=[]), sections=outline).parts or [Found(name=n["name"], summary=n["summary"]) for n in named]  # fmt: skip
-    choice = create_model(
-        "Assignment", part=(Literal[tuple(p.name for p in parts)], ...)
-    )  # type: ignore[valid-type]
-    assigner = agent("wiki/assign", choice)
-    unassigned = choice.model_construct(
-        part=""
-    )  # a reply that is no part's name; reported as dropped
-    picks = parallel(
-        lambda n: ask(assigner, llm, unassigned, parts=parts, **n).part, named
-    )
-    return [Merged(name=p.name, summary=p.summary, members=[k for k, pick in enumerate(picks, start=1) if pick == p.name]) for p in parts]  # fmt: skip
+def _parts(method: list[Section], about: dict[str, str], found: list[list[Found]], named: list[dict], llm: Model) -> list[Merged]:  # fmt: skip
+    """The parts of the method, chosen in one call from the sections' outline, each listing its sections; asked
+    again if a method section is in none. A part that is only settings is dropped. Each found name is then put in
+    one of the parts that cover its section, by its own small call that may also answer "none of these". A "none"
+    is checked by a yes/no call: a pipeline job no part does (preparing the input, turning the output into the
+    result, a loss, training data) becomes a part, one per section; anything else is assigned again without it."""
+    outline = [{"number": s.id, "title": s.title, "about": about.get(s.id, ""), "names": [f.name for f in fs]} for s, fs in zip(method, found)]  # fmt: skip
+
+    def uncovered(p: Parts) -> list[str]:
+        missing = [
+            s.id for s in method if not any(s.id in part.sections for part in p.parts)
+        ]
+        return [f"Sections {', '.join(missing)} are in no part: add each to the parts it describes, or add a part."] if missing else []  # fmt: skip
+
+    parts: list[Found] = [p for p in ask_until(_chooser, llm, uncovered, sections=outline).parts if not SETTINGS.search(p.name)]  # fmt: skip
+    if not parts:
+        parts = [
+            Part(name=n["name"], summary=n["summary"], sections=[n["section"]])
+            for n in named
+        ]
+    picks = _assign(parts, named, llm, allow_none=True)
+    jobs = parallel(lambda k: picks[k] == NONE and ask(_job_checker, llm, Job(job=False), **named[k]).job, range(len(named)))  # fmt: skip
+    again = [
+        k for k, (pick, job) in enumerate(zip(picks, jobs)) if pick == NONE and not job
+    ]
+    for k, pick in zip(
+        again, _assign(parts, [named[k] for k in again], llm, allow_none=False)
+    ):
+        picks[k] = pick
+    first = {
+        named[k]["section"]: named[k] for k, pick in enumerate(picks) if pick == NONE
+    }  # one new part per section
+    parts = parts + [
+        Found(name=n["name"], summary=n["summary"]) for n in first.values()
+    ]
+    picks = [
+        first[n["section"]]["name"] if pick == NONE else pick
+        for n, pick in zip(named, picks)
+    ]
+    merged = [Merged(name=p.name, summary=p.summary, members=[k for k, pick in enumerate(picks, start=1) if pick == p.name]) for p in parts]  # fmt: skip
+    return [m for m in merged if m.members]
+
+
+def _assign(
+    parts: list[Found], named: list[dict], llm: Model, allow_none: bool
+) -> list[str]:
+    """Each name's part, by one small call each, choosing among the parts that cover its section (all parts if
+    none does), or "none of these" if allowed."""
+
+    def assign(n: dict) -> str:
+        options = [
+            p for p in parts if n["section"] in getattr(p, "sections", [])
+        ] or parts
+        choice = create_model("Assignment", part=(Literal[(*(p.name for p in options), *([NONE] if allow_none else []))], ...))  # type: ignore[valid-type]  # fmt: skip
+        if len(options) == 1 and not allow_none:
+            return options[0].name
+        return ask(agent("wiki/assign", choice), llm, choice.model_construct(part=""), parts=options, allow_none=allow_none, **n).part  # fmt: skip
+
+    return parallel(assign, named)
 
 
 def check(wiki: Wiki, method: list[Section], named: list[dict]) -> list[str]:
