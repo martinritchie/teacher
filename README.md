@@ -8,13 +8,17 @@ I am a busy parent, this helps me keep on top of reading: doing the dishes, driv
 
 ## Example episodes
 
-Three episodes made entirely on one local GPU with the default settings (`uv run teacher run <pdf>`): no API calls. Each opens with what the work is about, in the episode's own words, then who wrote it, the contributions in plain English, and how the method works. Each of these is a chapter, which podcast apps show and skip between.
+Five episodes made entirely on one local GPU with the default settings (`uv run teacher run <pdf>`): no API calls. Each opens with what the work is about, in the episode's own words, then who wrote it, the contributions in plain English, and how the method works. Each of these is a chapter, which podcast apps show and skip between.
 
 | Paper | Listen | Script |
 |---|---|---|
 | [Continuous Autoregressive Language Models (CALM)](https://arxiv.org/abs/2510.27688) | [MP3, 11 min](episodes/calm-2510.27688.mp3) | [script](episodes/calm-2510.27688.md) |
 | [Self-Supervised Learning from Images with a Joint-Embedding Predictive Architecture (I-JEPA)](https://arxiv.org/abs/2301.08243) | [MP3, 11 min](episodes/i-jepa-2301.08243.mp3) | [script](episodes/i-jepa-2301.08243.md) |
 | [Jeva: System One Models from First Principles](https://arxiv.org/abs/2610.18773) | [MP3, 11 min](episodes/jeva-2610.18773.mp3) | [script](episodes/jeva-2610.18773.md) |
+| [Music Source Separation with Band-Split RoPE Transformer (BS-RoFormer)](https://arxiv.org/abs/2309.02612) | [MP3, 10 min](episodes/bs-roformer-2309.02612.mp3) | [script](episodes/bs-roformer-2309.02612.md) |
+| [Sparks of Weight-Space Programming: LLMs can natively read & write neural network weights](https://rikiyat.github.io/blog/weight-space-programming/) (blog post) | [MP3, 10 min](episodes/weight-space-programming-2026.mp3) | [script](episodes/weight-space-programming-2026.md) |
+
+**Listen in a podcast app.** The episodes are a podcast feed: in a podcast app that shows MP3 chapters (AntennaPod or Pocket Casts on Android, Overcast or Pocket Casts on iPhone), add a podcast by URL and give it `https://raw.githubusercontent.com/martinritchie/teacher/main/episodes/feed.xml`. New episodes then download on their own once they are on `main`. `uv run teacher feed` rewrites the feed from `episodes/episodes.bib`: every entry with an MP3 is an episode, its MP3 served from GitHub's Git LFS.
 
 GitHub can't play audio inside a README: the MP3 link opens the file page, where "View raw" plays it in the browser or downloads it. PDFs and MP3s are stored with [Git LFS](https://git-lfs.com), so run `git lfs install` before cloning to get the files rather than pointers.
 

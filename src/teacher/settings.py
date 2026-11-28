@@ -40,7 +40,7 @@ PROFILES = {
     "Qwen/Qwen3-": {
         "parallel": 6,
         "server": [
-            *"--kv-cache-memory-bytes 3758096384 --max-num-seqs 8 --max-num-batched-tokens 2048".split(),
+            *"--kv-cache-memory-bytes 3758096384 --gpu-memory-utilization 0.9 --max-num-seqs 8 --max-num-batched-tokens 2048".split(),
             *["--max-model-len", str(CONTEXT), "--reasoning-parser", "qwen3"],
             *[
                 "--structured-outputs-config",

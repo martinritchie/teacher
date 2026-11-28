@@ -8,6 +8,7 @@ import typer
 
 from teacher.commands.batch import batch
 from teacher.commands.evaluate import evaluate
+from teacher.commands.feed import feed
 from teacher.commands.audio_check import audio_check
 from teacher.commands.judge_bench import judge_bench
 from teacher.commands.outline import outline
@@ -21,6 +22,7 @@ app.callback()(lambda: None)
 EPISODES, SCRIPT, VOICE, SERVER = "Episodes", "Script prompts", "Voice", "Server"
 app.command(rich_help_panel=EPISODES)(run)
 app.command(rich_help_panel=EPISODES)(batch)
+app.command(rich_help_panel=EPISODES)(feed)
 app.command(rich_help_panel=SCRIPT)(outline)
 app.command(name="narrate", rich_help_panel=SCRIPT)(narrate_node)
 app.command(name="eval", rich_help_panel=SCRIPT)(evaluate)
