@@ -181,6 +181,16 @@ uv sync
 
 Model weights download on first use: MinerU's to `~/.mineru`, the others to `~/.cache/huggingface`. Each vLLM engine compiles on its first start, which takes a few minutes; later starts take about 30 s to 2 min. Server logs are written next to each command's outputs (see [Outputs](#outputs)).
 
+## A wiki of the paper (in progress)
+
+`teacher run` plans the method from short notes on each section, and in one call does too much: it misses method text outside the architecture sections, such as a system overview or a training data step. `teacher wiki <source>` builds a structured view of one paper to plan from instead, after [Karpathy's LLM Wiki](https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f):
+
+1. **Structure, not Markdown.** MinerU's typed blocks (text, equation, algorithm, table and figure captions, footnotes) are kept, not flattened (`Paper.structure`). Code builds the section tree from heading numbers (`paper.py`), and every block gets an anchor such as `p2.b7`. The structure is cached in `out/wiki/<name>/structure.json`, so a rerun skips MinerU.
+2. **Narrow calls** (`wiki.py`, prompts in `prompts/wiki/`): each section is tagged method, context or evaluation; each method section lists the parts of the method it describes; one call chooses three to eight parts from the outline, and each listed name is assigned to one of them by its own call, whose answer can only be a part's name; each part gets a page from the full text of its sections (what it does, why with a quote, an intuition, inputs and outputs, what it hands to, a naive implementation, terms, numbers, anchors); one call orders the parts as data flows through them.
+3. **Checks in code**: every method section is on some page, every name was assigned, every anchor is in the part's sections, every link is to a part, every reason is quoted from the source (or dropped), and every part is in the pipeline.
+
+It writes `index.md`, `pipeline.md`, `concepts/<part>.md` and `sections/<id>.md` in `out/wiki/<name>/`. Not yet used by `teacher run`.
+
 ## Iterating on prompts
 
 A full `teacher run` takes a quarter of an hour or more. To change a prompt and see the effect in minutes:

@@ -16,6 +16,7 @@ from teacher.commands.recall import recall
 from teacher.commands.run import run
 from teacher.commands.serve import serve
 from teacher.commands.tts import tts
+from teacher.commands.wiki import wiki
 from teacher.commands.narrate import narrate_node
 
 app = typer.Typer()
@@ -25,6 +26,7 @@ app.command(rich_help_panel=EPISODES)(run)
 app.command(rich_help_panel=EPISODES)(batch)
 app.command(rich_help_panel=EPISODES)(feed)
 app.command(rich_help_panel=SCRIPT)(outline)
+app.command(rich_help_panel=SCRIPT)(wiki)
 app.command(name="narrate", rich_help_panel=SCRIPT)(narrate_node)
 app.command(name="eval", rich_help_panel=SCRIPT)(evaluate)
 app.command(name="judge-bench", rich_help_panel=SCRIPT)(judge_bench)

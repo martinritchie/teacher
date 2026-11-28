@@ -105,7 +105,7 @@ def _unit(monkeypatch):
 
     monkeypatch.setattr(socket.socket, "connect", offline)
     monkeypatch.setattr(
-        source, "_pdf_to_markdown", lambda data: SHORT_MARKDOWN.read_text()
+        source, "_read_pdf", lambda data: (SHORT_MARKDOWN.read_text(), None)
     )
     tokenizers = []
 
