@@ -192,7 +192,13 @@ Model weights download on first use: MinerU's to `~/.mineru`, the others to `~/.
 2. **Narrow calls** (`wiki.py`, prompts in `prompts/wiki/`): each section is tagged method, context or evaluation; each method section lists the parts of the method it describes; one call chooses three to eight parts from the outline, and each listed name is assigned to one of them by its own call, whose answer can only be a part's name; each part gets a page from the full text of its sections (what it does, why with a quote, an intuition, inputs and outputs, what it hands to, a naive implementation, terms, numbers, anchors); one call orders the parts as data flows through them.
 3. **Checks in code**: every method section is on some page, every name was assigned, every anchor is in the part's sections, every link is to a part, every reason is quoted from the source (or dropped), and every part is in the pipeline.
 
-It writes `index.md`, `pipeline.md`, `concepts/<part>.md` and `sections/<id>.md` in `out/wiki/<name>/`. Not yet used by `teacher run`.
+It writes `index.md`, `pipeline.md`, `concepts/<part>.md` and `sections/<id>.md` in `out/wiki/<name>/`.
+
+`teacher run` plans from the wiki whenever the source has MinerU's structure (a PDF): the notes, planner and detailer are skipped, the parts in pipeline order are the chapters, each page is its chapter's brief and each part's sections its source, and 1,100 words are shared out across the chapters by source length. A blog post still goes through the notes and planner. The read source is cached in `<out>/<name>.source.json`, so a rerun skips MinerU.
+
+Choosing parts took several tries, because one broad call varies from run to run. A parts chooser lists each part's sections and is asked again if a method section is in none; each name the paper uses is assigned only among the parts covering its section, or "none of these", which a yes/no call must confirm is a pipeline job (preparing the input, turning the output into the result, a loss, training data) before it becomes a part; parts that are only settings, setup, analyses or theorems are dropped; each page must cover the names assigned to it. In the chapters, sentences with an analogy ("imagine", "like a tapestry") or a filler claim ("crucial", "at the heart of") are cut in code, since asking for a rewrite did not hold.
+
+On the recall eval (kept judged by an idea's gist), eight wiki runs averaged about 16 of 37 key ideas kept and 28 said, against 17 kept and 23 said for the published episodes: the wiki chapters say more of the method, but the difference in what a retelling keeps is within the run-to-run noise (two to three ideas).
 
 ## Iterating on prompts
 
