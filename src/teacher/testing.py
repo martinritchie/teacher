@@ -112,7 +112,7 @@ def source_of(call):
 
 
 def component(k, chunks, words=150):
-    return {"name": f"piece {k}", "purpose": f"Purpose {k}.", "inputs": "x", "steps": [f"Step {k}."], "outputs": "y", "chunks": chunks, "words": words}  # fmt: skip
+    return {"name": f"piece {k}", "purpose": f"Purpose {k}.", "inputs": "x", "intuition": f"Example {k}.", "steps": [f"Step {k}.", "Then hand it on."], "outputs": "y", "chunks": chunks, "words": words}  # fmt: skip
 
 
 def method(components):

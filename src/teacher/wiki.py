@@ -96,7 +96,8 @@ class Wiki:
 
 
 SETTINGS = re.compile(
-    r"\b(config|setting|setup|hyper-?param|implementation detail)", re.I
+    r"\b(config|setting|setup|hyper-?param|implementation detail|analysis|theorem|corollary|proof)",
+    re.I,
 )  # not a part
 NONE = "none of these"  # the assigner's answer for a name that does a job no chosen part does
 _tagger = agent("wiki/tag", Tag)
@@ -138,7 +139,7 @@ def _parts(method: list[Section], about: dict[str, str], found: list[list[Found]
         ]
         return [f"Sections {', '.join(missing)} are in no part: add each to the parts it describes, or add a part."] if missing else []  # fmt: skip
 
-    parts: list[Found] = [p for p in ask_until(_chooser, llm, uncovered, sections=outline).parts if not SETTINGS.search(p.name)]  # fmt: skip
+    parts: list[Found] = [p for p in ask_until(_chooser, llm, uncovered, tries=3, fallback=Parts(parts=[]), sections=outline).parts if not SETTINGS.search(p.name)]  # fmt: skip
     if not parts:
         parts = [
             Part(name=n["name"], summary=n["summary"], sections=[n["section"]])

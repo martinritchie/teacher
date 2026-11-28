@@ -1,6 +1,7 @@
 """`teacher recall`: does an episode leave the listener with the shape of the method? A listener model retells the
 method from the whole script in a few sentences; the judge checks each of the paper's key ideas (evals/recall.json)
-against the method chapters (said) and against the retelling (kept). An idea said but not kept is buried."""
+against the method chapters (said, every detail) and against the retelling (kept, its main point: a retelling
+is a summary). An idea said but not kept is buried."""
 
 import json
 import time
@@ -42,7 +43,10 @@ def recall(
         tells = parallel(lambda t: ask(_listener, llm, "", episode=t), [t for t in texts for _ in range(repeat)])  # fmt: skip
         pairs = [(i, m) for s, m in zip(scripts, methods) for i in key_ideas[s.stem]]
         pairs += [(i, t) for k, s in enumerate(scripts) for t in tells[k * repeat : (k + 1) * repeat] for i in key_ideas[s.stem]]  # fmt: skip
-        verdicts = parallel(lambda p: judge(p[0], p[1], llm)[0] == "stated", pairs)
+        said = sum(
+            len(key_ideas[s.stem]) for s in scripts
+        )  # the first pairs: ideas against the method chapters
+        verdicts = parallel(lambda k: judge(*pairs[k], llm, gist=k >= said)[0] == "stated", range(len(pairs)))  # fmt: skip
     said_all, kept_all = (
         verdicts[: (n := sum(len(key_ideas[s.stem]) for s in scripts))],
         verdicts[n:],
