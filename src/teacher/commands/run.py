@@ -5,7 +5,9 @@ source (read and convert), episode (introduction, authors, contributions, method
 Only one model holds the GPU at a time.
 """
 
+import json
 import time
+from dataclasses import asdict
 from pathlib import Path
 from typing import Annotated
 
@@ -15,7 +17,8 @@ from teacher.episode import split_into_chunks, write_episode
 from teacher.llm import record, stage, start_trace
 from teacher.servers import serve_script_model
 from teacher.settings import SCRIPT_MODEL, VOICE, VOICE_MODEL
-from teacher.source import read_source
+from teacher.paper import from_mineru
+from teacher.source import Paper, _name_from, read_source
 from teacher.tts import Voice, chapters, make_speakable, save, synthesize
 
 
@@ -43,7 +46,16 @@ def run(
     out.mkdir(parents=True, exist_ok=True)
 
     start = time.monotonic()
-    paper = read_source(source)
+    cache = (
+        out / f"{_name_from(source)}.source.json"
+    )  # MinerU's output, so a rerun skips it
+    paper = (
+        Paper(**json.loads(cache.read_text()))
+        if cache.exists()
+        else read_source(source)
+    )
+    cache.write_text(json.dumps(asdict(paper)))
+    sections = from_mineru(paper.structure)[1] if paper.structure else None
     chunks = split_into_chunks(paper.markdown, model, chunk)
     start_trace(
         out / f"{paper.name}.trace.jsonl"
@@ -54,7 +66,9 @@ def run(
         stage("narrate"),
         serve_script_model(model, out / "script-model.log", server) as llm,
     ):
-        script = write_episode(paper.markdown, paper.front, chunks, llm, minutes)
+        script = write_episode(
+            paper.markdown, paper.front, chunks, llm, minutes, sections
+        )
 
     paragraphs, marks = make_speakable(script), chapters(script)
     save(

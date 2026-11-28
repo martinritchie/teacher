@@ -257,10 +257,10 @@ def test_part_sources_stop_at_the_size_limit(llm, tts, tmp_path, monkeypatch):
 
 
 def test_word_targets_come_from_the_outline_capped(llm, tts, tmp_path):
-    """Each part's word target is the outline's, capped at three hundred words; a long --minutes does not pad them."""
-    llm.components = [component(1, [1], 100), component(2, [2], 500)]
+    """Each part's word target is the outline's, capped at four hundred words; a long --minutes does not pad them."""
+    llm.components = [component(1, [1], 100), component(2, [2], 600)]
     run(PDF, "--out", tmp_path, "--no-audio", "--minutes", 60)
-    assert targets(llm) == [100, 300]
+    assert targets(llm) == [100, 400]
 
 
 def test_minutes_shrinks_the_targets_to_fit(llm, tts, tmp_path):
@@ -292,3 +292,24 @@ def test_run_with_a_claude_model_chunks_with_the_local_tokenizer(
         "claude-sonnet-5-5"
     }  # no vLLM server was started
     assert unit == [SCRIPT_MODEL]
+
+
+def test_a_paper_with_structure_is_planned_from_its_wiki(
+    llm, tts, tmp_path, monkeypatch
+):
+    """With MinerU's typed blocks, the method comes from a wiki of the paper: no notes, planner or detailer; one
+    chapter per part, in the pipeline's order, each written from its page and its own sections' text."""
+    from teacher import source
+    from teacher.testing import MINERU_RESULT, SHORT_MARKDOWN
+
+    monkeypatch.setattr(
+        source, "_read_pdf", lambda data: (SHORT_MARKDOWN.read_text(), MINERU_RESULT)
+    )
+    run(PDF, "--out", tmp_path, "--no-audio")
+    assert not llm.of("notes") and not llm.of("outline") and not llm.of("detail")
+    assert [t for t, _ in chapters((tmp_path / f"{PDF.stem}.md").read_text())][3:] == ["The big picture", "Part 3", "Part 2.1.1", "Part 2.1", "Part 2"]  # fmt: skip
+    first = llm.of("method")[0]
+    assert (
+        "Purpose: What 4." in first.prompt
+        and source_of(first) == "## 3 RESULTS\n\nIt works."
+    )
