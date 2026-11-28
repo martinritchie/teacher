@@ -111,7 +111,7 @@ def _unit(monkeypatch):
         results, "LOG", Path(tempfile.mkdtemp()) / "log.jsonl"
     )  # never the repo's eval log
     monkeypatch.setattr(
-        source, "_pdf_to_markdown", lambda data: SHORT_MARKDOWN.read_text()
+        source, "_read_pdf", lambda data: (SHORT_MARKDOWN.read_text(), None)
     )
     tokenizers = []
 
