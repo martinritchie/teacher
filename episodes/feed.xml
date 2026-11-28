@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd">
+<channel>
+<title>Teacher</title>
+<link>https://github.com/martinritchie/teacher</link>
+<description>ML papers read as podcast episodes, made on one local GPU.</description>
+<language>en</language>
+<itunes:explicit>false</itunes:explicit>
+<item>
+<title>Sparks of Weight-Space Programming: LLMs can natively read &amp; write neural network weights</title>
+<description>Rikiya Takehi, Jayden Teoh, Alex Zhang, Omar Khattab (2026). https://rikiyat.github.io/blog/weight-space-programming/</description>
+<link>https://rikiyat.github.io/blog/weight-space-programming/</link>
+<guid isPermaLink="false">weight-space-programming-2026</guid>
+<pubDate>Sat, 28 Nov 2026 10:13:45 +0000</pubDate>
+<enclosure url="https://media.githubusercontent.com/media/martinritchie/teacher/main/episodes/weight-space-programming-2026.mp3" length="4480796" type="audio/mpeg"/>
+</item>
+<item>
+<title>Music Source Separation with Band-Split RoPE Transformer</title>
+<description>Wei-Tsung Lu, Ju-Chiang Wang, Qiuqiang Kong, Yun-Ning Hung (2023). https://arxiv.org/abs/2309.02612</description>
+<link>https://arxiv.org/abs/2309.02612</link>
+<guid isPermaLink="false">bs-roformer-2309.02612</guid>
+<pubDate>Sat, 28 Nov 2026 10:01:49 +0000</pubDate>
+<enclosure url="https://media.githubusercontent.com/media/martinritchie/teacher/main/episodes/bs-roformer-2309.02612.mp3" length="4441816" type="audio/mpeg"/>
+</item>
+<item>
+<title>Jeva: System One Models from First Principles</title>
+<description>Qi Li, Xinchao Wang (2026). https://arxiv.org/abs/2610.18773</description>
+<link>https://arxiv.org/abs/2610.18773</link>
+<guid isPermaLink="false">jeva-2610.18773</guid>
+<pubDate>Wed, 25 Nov 2026 19:31:00 +0000</pubDate>
+<enclosure url="https://media.githubusercontent.com/media/martinritchie/teacher/main/episodes/jeva-2610.18773.mp3" length="4601635" type="audio/mpeg"/>
+</item>
+<item>
+<title>Continuous Autoregressive Language Models</title>
+<description>Chenze Shao, Darren Li, Fandong Meng, Jie Zhou (2025). https://arxiv.org/abs/2510.27688</description>
+<link>https://arxiv.org/abs/2510.27688</link>
+<guid isPermaLink="false">calm-2510.27688</guid>
+<pubDate>Sun, 22 Nov 2026 21:29:08 +0000</pubDate>
+<enclosure url="https://media.githubusercontent.com/media/martinritchie/teacher/main/episodes/calm-2510.27688.mp3" length="4653584" type="audio/mpeg"/>
+</item>
+<item>
+<title>Self-Supervised Learning from Images with a Joint-Embedding Predictive Architecture</title>
+<description>Mahmoud Assran, Quentin Duval, Ishan Misra, Piotr Bojanowski, Pascal Vincent, Michael Rabbat, Yann LeCun, Nicolas Ballas (2023). https://arxiv.org/abs/2301.08243</description>
+<link>https://arxiv.org/abs/2301.08243</link>
+<guid isPermaLink="false">i-jepa-2301.08243</guid>
+<pubDate>Sun, 22 Nov 2026 21:29:08 +0000</pubDate>
+<enclosure url="https://media.githubusercontent.com/media/martinritchie/teacher/main/episodes/i-jepa-2301.08243.mp3" length="4824536" type="audio/mpeg"/>
+</item>
+</channel>
+</rss>

@@ -63,11 +63,24 @@ def gpu_free_gib() -> float:
     )
 
 
+def entries(text: str) -> list[tuple[str, dict[str, str]]]:
+    """Each entry's key and fields, names lower-cased."""
+    return [(key, {k.lower(): v.strip() for k, v in re.findall(r"(?m)^\s*(\w+)\s*=\s*[{\"](.*)[}\"]\s*,?\s*$", body)})  # fmt: skip
+            for key, body in re.findall(r"@\w+\s*\{\s*([^,\s]+)\s*,(.*?)\n\s*\}", text, re.S)]  # fmt: skip
+
+
+def source_of(fields: dict[str, str]) -> str:
+    """The source to read an entry from: its arXiv eprint, else its url, else its DOI ("" if none)."""
+    eprint, url, doi = (fields.get(f, "") for f in ("eprint", "url", "doi"))
+    return (
+        eprint
+        and f"https://arxiv.org/abs/{eprint}"
+        or url
+        or doi
+        and f"https://doi.org/{doi}"
+    )
+
+
 def citations(text: str) -> list[tuple[str, str]]:
     """Each entry's key, and the source to read it from ("" if it names none)."""
-    found = []
-    for key, body in re.findall(r"@\w+\s*\{\s*([^,\s]+)\s*,(.*?)\n\s*\}", text, re.S):
-        fields = {k.lower(): v.strip() for k, v in re.findall(r"(?m)^\s*(\w+)\s*=\s*[{\"](.*)[}\"]\s*,?\s*$", body)}  # fmt: skip
-        eprint, url, doi = (fields.get(f, "") for f in ("eprint", "url", "doi"))
-        found.append((key, eprint and f"https://arxiv.org/abs/{eprint}" or url or doi and f"https://doi.org/{doi}"))  # fmt: skip
-    return found
+    return [(key, source_of(fields)) for key, fields in entries(text)]

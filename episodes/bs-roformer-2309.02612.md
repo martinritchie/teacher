@@ -1,0 +1,45 @@
+## Introduction
+
+Music source separation is the task of breaking down a mixed music recording into its individual components—like vocals, bass, and drums. While deep learning models like CNNs and RNNs have been used for this, progress has been slow. In this work, researchers introduce a new method called BS-RoFormer. It uses a frequency-based approach with a special module that splits the audio into different bands, allowing a stack of Transformers to analyze patterns within and between those bands. This helps the model create precise masks to separate the sources. The system was trained on a large dataset and performed best in a recent challenge. A smaller version of the model also set a new standard on a common benchmark, achieving an average SDR of nine point eight zero decibels without needing extra data.
+
+## Authors
+
+Wei-Tsung Lu, Ju-Chiang Wang, Qiuqiang Kong and Yun-Ning Hung are at SAMI, ByteDance.
+
+## Contributions
+
+Music source separation is the task of splitting a mixed audio recording into its individual parts, like vocals, bass, and drums. It's a tough problem because the audio is complex, with stereo sound and high sampling rates, and there are four or more sources to separate. Deep learning models like CNNs and RNNs have been used, but they have limitations. Some models work in the frequency domain, using Fourier transforms to analyze the sound, while others work directly on the raw audio waveform. Recently, hybrid models that combine frequency and time-domain approaches have been tried, like HTDemucs. However, most frequency-based models treat all frequency bands the same, which might not be efficient since different instruments have different patterns in different frequency ranges. A recent model called BSRNN splits the audio into separate frequency bands and uses RNNs to analyze each band, but RNNs aren't as good as Transformers for sequential data. Transformers, like those used in large language models, have shown strong performance in tasks that involve sequences, but applying them to music source separation has been tricky because the models are large and require a lot of memory and time to train. Some techniques like RoPE, checkpointing, and flash attention can help with training efficiency.
+
+Existing frequency-based models do not take into account the specific characteristics of different frequency bands when separating music sources. Most existing models treat all frequency bins the same, expecting the model to learn the band-pass mechanism from the data with raw frequency bins. The BS-RoFormer introduces a band-split mechanism that splits the time-frequency representation into non-overlapping subbands and uses interleaved Transformers to model both the inner-band and inter-band sequences, which allows the model to better capture the specific patterns in each frequency band.
+
+Transformers have not been effectively applied to music source separation due to their size and training requirements. While Transformers have shown superiority in many sequential data modeling tasks, applying them to music source separation has been challenging because the models are large and require a lot of memory and time to train. The BS-RoFormer uses Rotary Position Embedding, which significantly improves the performance of the model. Additionally, techniques like checkpointing, mixed precision, and flash attention help improve the training efficiency of the model.
+
+Existing models require additional data to achieve state-of-the-art performance in music source separation. Most existing models need extra data to achieve high performance. The BS-RoFormer model, when trained solely on the MUSDB18HQ dataset, achieves state-of-the-art performance compared to existing models, demonstrating that it can achieve high performance without the need for additional data.
+
+## Band-split module
+
+Here is how it works. The method has four pieces: band-split module, RoPE Transformer blocks, multi-band mask estimation module and training and inference pipeline.
+
+The band-split module starts by transforming the input audio into a complex spectrogram using a short-time Fourier transform. This gives a time-frequency representation of the sound. Next, the frequency axis is split into sixty-two uneven, non-overlapping subbands. The total number of frequency bins across all subbands matches the original spectrum. Each subband gets its own multi-layer perception, which first applies RMS normalization to stabilize the inputs. Then, a linear transformation with a learnable matrix and bias reshapes the data into a feature dimension of thirty-eight four. The output of each subband is a tensor of shape T times D. These outputs are stacked along the subband axis to form a final tensor of shape T times N times D, where N is the number of subbands. This stacked tensor becomes the input for the RoPE Transformer blocks.
+
+## RoPE Transformer blocks
+
+The RoPE Transformer blocks take the stacked tensor of shape B times T times N times D from the band-split module and process it through L blocks. Each block has two interleaved transformer layers: one for time and one for subband processing.
+
+First, the time-Transformer models local temporal sequences. It stacks all mini-batches and subbands into a shape of B times N times T times D. Then, it applies attention with rotary position embeddings to the queries and keys. FlashAttention is used to speed this up. Before attention, RMSNorm is applied, and queries and keys are split into multiple heads. Each head gets a rotation matrix based on its position in the sequence. Attention scores are computed with softmax and dropout, then multiplied by values to get the output. A feedforward module with RMSNorm, GeLU activation, and dropout follows. Residual connections link the input to the output of both attention and feedforward steps.
+
+Next, the subband-Transformer models global spectral sequences. It stacks all mini-batches and frames into a shape of B times T times N times D. It uses the same attention and feedforward steps as the time-Transformer, but with rotary position embeddings tailored for the subband sequence. This helps the model exchange information across different frequency bands.
+
+Each block applies these steps to enhance the contextual understanding of both time and frequency domains. The output remains B times T times N times D, but with richer features for the next part of the model. The number of blocks, attention heads, and other parameters are set to balance performance and efficiency.
+
+## Multi-band mask estimation module
+
+The multi-band mask estimation module takes the output tensor from the RoPE Transformer blocks, which has a shape of B times T times N times D. For each of the sixty-two subbands, it applies an MLP. This MLP starts with a RMSNorm layer to stabilize the inputs. Then, a fully connected layer is followed by a Tanh activation, which squashes the values into a range. Another fully connected layer comes next, ending with a gated linear unit, which helps the model learn complex patterns. The output for each subband is a tensor of shape two times C times T times F_n, containing real and imaginary parts of the mask. These subband masks are then concatenated along the frequency axis to form a complex ideal ratio mask. The final output is a complex mask of shape C times T times F, used to separate the audio sources. This module allows the model to generate precise masks for each subband, improving the accuracy of source separation. The use of Tanh and GLU helps balance the model's ability to capture both local and global patterns in the audio.
+
+## Training and inference pipeline
+
+The training and inference pipeline starts with a dynamic pool of eight-second stem-level audio segments stored in memory. This pool helps increase training diversity by providing varied examples. At each training step, a batch of random four-stem tuples is sampled from the pool. Each stem is adjusted with a random gain of plus or minus three decibels. There's a ten percent chance any stem is replaced with silence. The four stems are then mixed by adding them together to form a training example.
+
+The model is trained using the AdamW optimizer with a learning rate that decreases by zero point nine every forty,zero steps. The loss combines two parts: the time-domain mean absolute error and the multi-resolution complex spectrogram mean absolute error. This ensures the model learns both the time and frequency characteristics of the audio.
+
+During inference, the final output is processed with overlap-and-average deframing using a four-second hop size. This step helps reconstruct the full separated audio signal from the model's output. The pipeline ensures the model can be trained efficiently and generate high-quality separated audio signals in the time domain.
