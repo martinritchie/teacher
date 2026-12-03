@@ -9,6 +9,8 @@ import json
 import os
 import socket
 import re
+import tempfile
+from pathlib import Path
 from contextlib import contextmanager
 from types import SimpleNamespace
 
@@ -25,6 +27,7 @@ import teacher.commands.run as run_mod
 import teacher.episode as episode
 import teacher.llm as llm_mod
 import teacher.part as part
+import teacher.results as results
 import teacher.servers as servers
 import teacher.source as source
 import teacher.tts as tts_mod
@@ -59,7 +62,7 @@ CHUNKERIFY = semchunk.chunkerify
 def unit(request, monkeypatch):
     """Airplane mode for unit tests: sockets reach loopback only. The PDF reads as a short version of its saved
     Markdown (MinerU on the GPU is in a functional test), and tokens are counted as words (loading a real
-    tokenizer takes seconds). `tokenizers` records whose tokenizer chunking asked for."""
+    tokenizer takes seconds). Eval results go to a temporary log. `tokenizers` records whose tokenizer chunking asked for."""
     if not request.node.get_closest_marker("functional"):
         return _unit(monkeypatch)
 
@@ -104,6 +107,9 @@ def _unit(monkeypatch):
         return connect(sock, address)
 
     monkeypatch.setattr(socket.socket, "connect", offline)
+    monkeypatch.setattr(
+        results, "LOG", Path(tempfile.mkdtemp()) / "log.jsonl"
+    )  # never the repo's eval log
     monkeypatch.setattr(
         source, "_read_pdf", lambda data: (SHORT_MARKDOWN.read_text(), None)
     )
