@@ -137,11 +137,10 @@ def test_markdown_scores_one_paper_and_unknown_papers_are_refused(tmp_path):
         )
 
 
-def test_text_edit_distance_leaves_out_formulas_and_counts_word_edits():
+def test_text_edit_distance_counts_characters_and_leaves_out_formulas():
     truth = "## 1 A\n\nthe cat sat on $\\frac{a}{b}$ the mat\n"
-    assert text_distance(
-        truth, truth.replace("cat", "dog").replace("frac", "dfrac")
-    ) == (1, 8)  # heading words count too
+    parsed = truth.replace("cat", "dog").replace("frac", "dfrac")
+    assert text_distance(truth, parsed) == (3, len("1 a the cat sat on the mat"))
 
 
 def test_a_formula_is_wrong_only_when_more_than_its_formatting_changes():

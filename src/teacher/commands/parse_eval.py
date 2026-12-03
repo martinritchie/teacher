@@ -10,7 +10,9 @@ import unicodedata
 from pathlib import Path
 
 import typer
+from apted import APTED, Config
 from pydantic import BaseModel, Field
+from rapidfuzz.distance import Levenshtein
 
 from teacher.llm import agent, ask, parallel, start_trace
 from teacher.servers import serve_script_model
@@ -214,19 +216,15 @@ def shown(tokens: list[str]) -> str:
 
 
 def text_distance(truth: str, parsed: str) -> tuple[int, int]:
-    """Word-level edit distance over the text, formulas and table cells left out, section by section: (edits, the
-    longer side's words). Their ratio is the normalised edit distance that OmniDocBench and Nougat report."""
+    """Character-level edit distance over the text (normalised words joined by spaces), formulas and table cells
+    left out, section by section: (edits, the longer side's characters). Their ratio is the normalised edit distance
+    that OmniDocBench and Nougat report."""
     t, p = sections(truth), sections(parsed)
-    words = lambda md: [w for w in tokens(md) if not w.startswith(("math:", "cell:"))]  # noqa: E731
-    edits = size = 0
-    for k in dict.fromkeys([*t, *p]):
-        a, b = words(t.get(k, "")), words(p.get(k, ""))
-        ops = difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes()
-        edits += sum(
-            max(i2 - i1, j2 - j1) for op, i1, i2, j1, j2 in ops if op != "equal"
-        )
-        size += max(len(a), len(b))
-    return edits, size
+    text = lambda md: " ".join(w for w in tokens(md) if not w.startswith(("math:", "cell:")))  # noqa: E731  # fmt: skip
+    pairs = [(text(t.get(k, "")), text(p.get(k, ""))) for k in dict.fromkeys([*t, *p])]
+    return sum(Levenshtein.distance(a, b) for a, b in pairs), sum(
+        max(len(a), len(b)) for a, b in pairs
+    )
 
 
 def formulas(truth: str, diffs: list[dict]) -> tuple[int, int]:
@@ -255,68 +253,35 @@ def tables(md: str) -> list[list[list[tuple[str, int, int]]]]:
     return found
 
 
-def teds(a: list, b: list, structure: bool = False) -> float:
-    """Tree Edit Distance Similarity (Zhong et al., 2020): 1 - tree edit distance / the larger tree's size, over
-    table > row > cell trees, a cell renamed at the normalised edit distance of its text (TEDS-S: structure only)."""
-    tree = lambda rows: ("table", "", [("tr", "", [(f"td{c}x{r}", text, []) for text, c, r in row]) for row in rows])  # noqa: E731  # fmt: skip
+class _TedsCost(Config):
+    """Tree edit costs for TEDS: insert or delete 1; rename 1 across tags or spans, else a cell's normalised text
+    edit distance (0 for TEDS-S, structure only)."""
 
-    def rename(x, y):
+    def __init__(self, structure: bool):
+        self.structure = structure
+
+    def rename(self, x, y):
         if x[0] != y[0]:
             return 1.0
-        return 0.0 if structure or not x[0].startswith("td") else _levenshtein(x[1], y[1]) / max(len(x[1]), len(y[1]), 1)  # fmt: skip
+        return (
+            0.0
+            if self.structure or not x[0].startswith("td")
+            else Levenshtein.normalized_distance(x[1], y[1])
+        )
 
+    def children(self, node):
+        return node[2]
+
+
+def teds(a: list, b: list, structure: bool = False) -> float:
+    """Tree Edit Distance Similarity (Zhong et al., 2020): 1 - tree edit distance / the larger tree's size, over
+    table > row > cell trees (TEDS-S: structure only)."""
+    tree = lambda rows: ("table", "", [("tr", "", [(f"td{c}x{r}", text, []) for text, c, r in row]) for row in rows])  # noqa: E731  # fmt: skip
+    size = lambda n: 1 + sum(map(size, n[2]))  # noqa: E731
     ta, tb = tree(a), tree(b)
-    return 1 - _tree_distance(ta, tb, rename) / max(_size(ta), _size(tb))
-
-
-def _size(node) -> int:
-    return 1 + sum(map(_size, node[2]))
-
-
-def _tree_distance(a, b, rename) -> float:
-    """Zhang-Shasha ordered tree edit distance; inserting or deleting a node costs 1."""
-
-    def postorder(root):
-        nodes, leftmost = [], []
-
-        def walk(n):
-            first = [walk(c) for c in n[2]]
-            nodes.append(n)
-            leftmost.append(first[0] if first else len(nodes) - 1)
-            return leftmost[-1]
-
-        walk(root)
-        return nodes, leftmost
-
-    (A, la), (B, lb) = postorder(a), postorder(b)
-    keyroots = lambda left: sorted({x: i for i, x in enumerate(left)}.values())  # noqa: E731
-    td = [[0.0] * len(B) for _ in A]
-    for i in keyroots(la):
-        for j in keyroots(lb):
-            m, n, io, jo = i - la[i] + 2, j - lb[j] + 2, la[i] - 1, lb[j] - 1
-            fd = [[0.0] * n for _ in range(m)]
-            for x in range(1, m):
-                fd[x][0] = fd[x - 1][0] + 1
-            for y in range(1, n):
-                fd[0][y] = fd[0][y - 1] + 1
-            for x in range(1, m):
-                for y in range(1, n):
-                    if la[x + io] == la[i] and lb[y + jo] == lb[j]:
-                        fd[x][y] = min(fd[x - 1][y] + 1, fd[x][y - 1] + 1, fd[x - 1][y - 1] + rename(A[x + io], B[y + jo]))  # fmt: skip
-                        td[x + io][y + jo] = fd[x][y]
-                    else:
-                        p, q = la[x + io] - 1 - io, lb[y + jo] - 1 - jo
-                        fd[x][y] = min(fd[x - 1][y] + 1, fd[x][y - 1] + 1, fd[p][q] + td[x + io][y + jo])  # fmt: skip
-    return td[-1][-1]
-
-
-def _levenshtein(a: str, b: str) -> int:
-    row = list(range(len(b) + 1))
-    for i, x in enumerate(a, start=1):
-        prev, row[0] = row[0], i
-        for j, y in enumerate(b, start=1):
-            prev, row[j] = row[j], min(row[j] + 1, row[j - 1] + 1, prev + (x != y))
-    return row[-1]
+    return 1 - APTED(ta, tb, _TedsCost(structure)).compute_edit_distance() / max(
+        size(ta), size(tb)
+    )
 
 
 def table_scores(truth: str, parsed: str) -> list[tuple[float, float]]:
@@ -412,7 +377,7 @@ def parse_eval(
     )
     every = [d for n in names for d in diffs[n]]
     last = f"{changed(every)} meaning-changing mistakes in {len(every)} differences ({size(every)} tokens; {judged})"
-    legend = "changed per 1k truth tokens; text NED: word edits / words, formulas and tables left out; formulas: read exactly / all; TEDS, TEDS-S: mean over the truth's tables"  # fmt: skip
+    legend = "changed per 1k truth tokens; text NED: character edits / characters, formulas and tables left out; formulas: read exactly / all; TEDS, TEDS-S: mean over the truth's tables"  # fmt: skip
     (out / f"{stamp}.md").write_text(
         "\n\n".join(["```\n" + "\n".join(summary) + "\n```", legend, *report]) + "\n"
     )
