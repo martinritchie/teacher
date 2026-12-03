@@ -161,3 +161,25 @@ def test_teds_charges_misplaced_cells_but_teds_s_only_structure():
     merged = [[("x", 2, 1)], [("1", 1, 1), ("2", 1, 1)]]
     assert teds(a, swapped) == 1 - 2 / 7 and teds(a, swapped, structure=True) == 1.0
     assert teds(a, merged, structure=True) < 1.0
+
+
+def test_each_papers_result_is_appended_to_the_eval_log(tmp_path):
+    import json
+
+    import teacher.results as results
+
+    results.LOG.write_text('{"earlier": 1}\n')
+    for _ in range(2):
+        CliRunner().invoke(app, ["parse-eval", "--paper", "bs-roformer", "--markdown", str(EVALS / "bs-roformer-truth.md"), "--no-judge", "--out", str(tmp_path)])  # fmt: skip
+    lines = [json.loads(line) for line in results.LOG.read_text().splitlines()]
+    assert lines[0] == {"earlier": 1} and len(lines) == 3
+    assert (
+        lines[-1]["eval"] == "parse-eval"
+        and lines[-1]["paper"] == "bs-roformer"
+        and lines[-1]["changed"] == 0
+    )
+    assert (
+        lines[-1]["parser"] == "bs-roformer-truth.md"
+        and lines[-1]["teds"] == 1.0
+        and lines[-1]["commit"]
+    )

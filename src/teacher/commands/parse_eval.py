@@ -9,12 +9,15 @@ import time
 import unicodedata
 from pathlib import Path
 
+from importlib.metadata import version
+
 import typer
 from apted import APTED, Config
 from pydantic import BaseModel, Field
 from rapidfuzz.distance import Levenshtein
 
 from teacher.llm import agent, ask, parallel, start_trace
+from teacher.results import log_result
 from teacher.servers import serve_script_model
 from teacher.settings import JUDGE_MODEL
 
@@ -305,6 +308,10 @@ def table_scores(truth: str, parsed: str) -> list[tuple[float, float]]:
     return scores
 
 
+def _mean(scores: list[tuple[float, float]], k: int) -> float | None:
+    return round(sum(s[k] for s in scores) / len(scores), 4) if scores else None
+
+
 def parse_eval(
     paper: list[str] = typer.Option(
         None, help=f"Paper to score, repeatable: {', '.join(PAPERS)}; default all"
@@ -324,7 +331,7 @@ def parse_eval(
 ):
     """Count the places a parse of each paper changes what it says: the token diff against evals/<paper>-truth.md
     finds every difference, section by section, and the judge rules on each one. Also reports normalised text edit
-    distance, formulas read exactly, and TEDS / TEDS-S per table."""
+    distance, formulas read exactly, and TEDS / TEDS-S per table. Each paper's result is appended to evals/log.jsonl."""
     from teacher import source
 
     names = paper or list(PAPERS)
@@ -340,6 +347,7 @@ def parse_eval(
     for n in names:
         (out / f"{stamp}.{n}.parsed.md").write_text(parsed[n])
     diffs = {n: differences(truths[n], parsed[n]) for n in names}
+    parser = markdown.name if markdown else f"MinerU {version('mineru')}"
     if judge and any(diffs.values()):
         start_trace(out / f"{stamp}.trace.jsonl")
         fallback = Judged(why="The judge gave no valid reply.", changed=True)
@@ -359,7 +367,10 @@ def parse_eval(
         edits, words = text_distance(truths[n], parsed[n])
         right, total = formulas(truths[n], ds)
         tab = table_scores(truths[n], parsed[n])
-        mean = lambda k: f"{sum(t[k] for t in tab) / len(tab):.3f}" if tab else "-"  # noqa: E731
+        mean = lambda k: f"{_mean(tab, k):.3f}" if tab else "-"  # noqa: E731
+        log_result("parse-eval", paper=n, parser=parser, judge=JUDGE_MODEL if judge else None, differences=len(ds), tokens=size(ds),
+                   changed=changed(ds), truth_tokens=length, text_ned=round(edits / max(words, 1), 5), formulas_right=right,
+                   formulas=total, tables=len(tab), teds=_mean(tab, 0), teds_s=_mean(tab, 1), report=str(out / f"{stamp}.md"))  # fmt: skip
         summary.append(f"{n[:12]:12} {len(ds):>5} {size(ds):>6} {changed(ds):>7} {1000 * changed(ds) / max(length, 1):>7.1f} {edits / max(words, 1):>8.4f} {f'{right}/{total}':>13} {mean(0):>5} {mean(1):>6}")  # fmt: skip
         rows = [f"{'section':12} {'differences':>11} {'tokens':>6} {'changed':>7}"]
         for key in dict.fromkeys(d["section"] for d in ds):
