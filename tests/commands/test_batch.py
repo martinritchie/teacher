@@ -41,7 +41,7 @@ def test_a_new_citation_becomes_an_episode_named_after_its_key(
     monkeypatch.setattr(batch_mod, "gpu_free_gib", lambda: 15.5)
     cli("batch", "--bib", tmp_path / "show.bib", "--out", tmp_path, "--work", tmp_path / "work")  # fmt: skip
     assert len(tts) == 1 and (tmp_path / "new.mp3").read_bytes()[:3] == b"ID3"
-    assert (tmp_path / "new.md").read_text().startswith("## Introduction")
+    assert (tmp_path / "new.md").read_text().startswith("## The paper")
 
 
 def test_a_busy_gpu_makes_nothing_and_says_try_later(llm, tts, tmp_path, monkeypatch):

@@ -1,8 +1,8 @@
 """The script of a `teacher run` episode, in chapters, each told everything the listener has already heard:
-1. an introduction: what the work is about, in the episode's own words (the abstract is the authors' text, so it
-   is paraphrased, never read out);
-2. the authors, grouped by institution, and anyone the front page thanks;
-3. the contributions, for a listener who knows ML but not this subfield;
+1. the paper: its title, then the authors grouped by institution, and anyone the front page thanks;
+2. the contributions, for a listener who knows ML but not this subfield;
+3. an introduction that ties them together: what the work is about, in the episode's own words (the abstract is
+   the authors' text, so it is paraphrased, never read out);
 4. how it works: notes on every section, one planner call that outlines the method as components, then for
    each component a detail pass over the full text of its sections and a checked part (see part.py), one
    chapter each.
@@ -51,6 +51,9 @@ class Affiliation(BaseModel):
 
 
 class Credits(BaseModel):
+    title: str = Field(
+        description=f"The work's title as printed on the front page, in title case if it is printed in capitals. {SPOKEN}"
+    )
     affiliations: list[Affiliation] = Field(
         description="Every institution on the front page, in the order of its first author. An author with several appears under each."
     )
@@ -125,18 +128,24 @@ def write_episode(
     section notes are written while the opening is, since they do not depend on what was heard."""
 
     def opening() -> list[tuple[str, str]]:
-        abstract = _section(markdown, "abstract") or chunks[0][:MAX_SECTION_CHARS]
-        introduction = _introduce(abstract, llm)
+        """The paper's name and authors, its contributions, then an introduction that ties them together."""
+        paper = _credits(front, llm)
         contributions = ask_until(
             _contributions_writer,
             llm,
             lambda c: unspoken(" ".join(c.spoken())),
-            heard=introduction,
+            heard=paper,
             introduction=_section(markdown, "introduction") or chunks[0],
             conclusion=_section(markdown, "conclusions?"),
         )
-        return [("Introduction", introduction), ("Authors", _credits(front, llm)),
-                ("Contributions", "\n\n".join(contributions.spoken()))]  # fmt: skip
+        said = "\n\n".join(contributions.spoken())
+        abstract = _section(markdown, "abstract") or chunks[0][:MAX_SECTION_CHARS]
+        introduction = _introduce(abstract, f"{paper}\n\n{said}".strip(), llm)
+        return [
+            ("The paper", paper),
+            ("Contributions", said),
+            ("Introduction", introduction),
+        ]
 
     def all_notes() -> list[str]:
         return parallel(lambda c: ask(_section_notes, llm, chunk=c), chunks)
@@ -152,9 +161,10 @@ def write_episode(
     return "\n\n".join(f"## {title}\n\n{text}" for title, text in chapters if text)
 
 
-def _introduce(abstract: str, llm: Model) -> str:
-    """What the work is about, from its abstract but in other words: written again once if it copies a run of
-    the abstract's words or keeps symbols."""
+def _introduce(abstract: str, heard: str, llm: Model) -> str:
+    """What the work is about, from its abstract but in other words, after the listener has `heard` the paper's
+    name, authors and contributions: written again once if it copies a run of the abstract's words or keeps
+    symbols."""
 
     def check(i: Introduction) -> list[str]:
         copied, announced = (
@@ -173,12 +183,12 @@ def _introduce(abstract: str, llm: Model) -> str:
             ]
         )
 
-    return ask_until(_introducer, llm, check, abstract=abstract).text
+    return ask_until(_introducer, llm, check, abstract=abstract, heard=heard).text
 
 
 def _credits(front: str, llm: Model) -> str:
-    """The authors, grouped by institution, then whom the front page thanks. Asked again once if it names
-    someone not on the page."""
+    """The title, then the authors grouped by institution, then whom the front page thanks. Asked again once if it
+    names someone, or has a word in the title, that is not on the page."""
     if not front.strip():
         return ""
     page = re.sub(r"\W+", " ", front.lower())
@@ -188,7 +198,13 @@ def _credits(front: str, llm: Model) -> str:
         absent = [
             n for n in names if re.sub(r"\W+", " ", n.lower()).strip() not in page
         ]
-        return absent and [f"Not on the front page: {', '.join(absent)}. Copy names exactly as printed."]  # fmt: skip
+        unprinted = [
+            w
+            for w in re.findall(r"[a-z0-9]+", c.title.lower())
+            if w not in page.split()
+        ]
+        return [f"Not on the front page: {', '.join(absent)}. Copy names exactly as printed."] * bool(absent) + [  # fmt: skip
+            f"The title has words the front page does not print: {', '.join(unprinted)}. Copy it as printed."] * bool(unprinted)  # fmt: skip
 
     credits = ask_until(_credits_reader, llm, check, front=front)
     everyone = list(dict.fromkeys(n for a in credits.affiliations for n in a.authors))
@@ -206,7 +222,8 @@ def _credits(front: str, llm: Model) -> str:
     thanks = (
         credits.thanks if re.search(r"thank|grateful|acknowledg", front, re.I) else ""
     )
-    return "\n\n".join(filter(None, [" ".join(lines), thanks]))
+    title = credits.title.strip().rstrip(".")
+    return "\n\n".join(filter(None, [title and f"{title}.", " ".join(lines), thanks]))
 
 
 def _how_it_works(

@@ -18,7 +18,7 @@ def test_no_audio_writes_the_script_only(llm, tts, tmp_path):
     assert (
         (tmp_path / f"{PDF.stem}.md")
         .read_text()
-        .startswith("## Introduction\n\nAn introduction")
+        .startswith("## The paper\n\nContinuous Autoregressive Language Models.")
     )
     assert not tts and not (tmp_path / f"{PDF.stem}.mp3").exists()
 
@@ -29,9 +29,9 @@ def test_pdf_in_script_and_audio_out(episode_run):
     script = (out / f"{PDF.stem}.md").read_text()
     assert make_speakable(script) == tts[0].script.split("\n\n")
     assert [t for t, _ in chapters(script)] == [
-        "Introduction",
-        "Authors",
+        "The paper",
         "Contributions",
+        "Introduction",
         "Piece 1",
     ]
     assert (out / f"{PDF.stem}.mp3").read_bytes()[:3] == b"ID3"
