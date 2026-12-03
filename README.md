@@ -81,7 +81,7 @@ Both diagrams are drawn in [Excalidraw](https://excalidraw.com). Each SVG in `do
 
 | Module | Does |
 |---|---|
-| `commands/` | `run`, `batch`, `outline`, `narrate`, `eval` (`evaluate.py`), `judge-bench`, `tts`, `audio-check` and `serve`: options, files in and out, nothing else |
+| `commands/` | `run`, `batch`, `outline`, `narrate`, `eval` (`evaluate.py`), `judge-bench`, `parse-eval`, `tts`, `audio-check` and `serve`: options, files in and out, nothing else |
 | `source.py` | Fetch a path or URL, convert a PDF (MinerU), HTML (trafilatura) or Markdown file, cut the references; the first page's text, for the authors |
 | `episode.py` | The `run` script, in chapters: chunking, introduction, authors, contributions, then notes → planner → detailer → a checked part per component |
 | `tree.py` | The outline tree: top-level sections, recursive splitting, the notes loop, narrating a node |
@@ -90,6 +90,7 @@ Both diagrams are drawn in [Excalidraw](https://excalidraw.com). Each SVG in `do
 | `llm.py` | Talking to the model: `agent(name)`, `ask` (one traced call), `ask_until` (ask, check, ask again with the problems), `parallel` |
 | `tts.py` | Strip markup into paragraphs and chapters, synthesise them, write `.md` and `.mp3` with chapter marks; the check for words TTS reads badly |
 | `servers.py` | Start a vLLM server for the length of a `with` block, or use a running one |
+| `results.py` | The append-only eval log, `evals/log.jsonl` |
 | `settings.py` | Models, limits, server flags, sampling, parallelism, environment |
 
 ## Prompts
@@ -162,6 +163,8 @@ Everything a command writes goes under `out/`, which git ignores:
 | `out/outline/<name>.outline.md`, `.json` | `outline` | The nested headings; the tree with each node's text |
 | `out/narrate/<name>.<node>.md` | `narrate` | The narration of one node |
 | `out/eval/<time>.md` | `eval` | The score table, each narration, and each fact's verdict with the judge's quote |
+| `out/parse-eval/<time>.md`, `<time>.<paper>.parsed.md` | `parse-eval` | The summary table, then per paper the differences per section and every ruling; each paper's parse |
+| `evals/log.jsonl` (in git) | `parse-eval` | One line per paper per run, appended, never rewritten (see [The eval log](#the-eval-log)) |
 | `out/<command>/script-model.log`, `out/serve.log` | servers | vLLM logs |
 
 ## Setup
@@ -189,6 +192,38 @@ uv run teacher outline paper.pdf --server http://127.0.0.1:8000       # a new tr
 `evals/cases.json` lists nodes of two papers, each with three to six facts its narration must state; `evals/trees/` holds the outline trees they come from, kept fixed so runs are comparable. `teacher eval` narrates each node with `--model`, then a fixed judge (`settings.JUDGE_MODEL`, whatever model narrates) checks one fact per call: `stated`, `missing` or `contradicted`, with a quote from the narration that code checks is really there, sentence by sentence. A verdict whose quote is not in the narration counts as missing. The judge is the local Qwen3-14B, on the narrator's own server, so evals need no API; `--judge claude-sonnet-5-5` judges with Claude instead. Scores from the two judges are not comparable.
 
 The judge was chosen with `teacher judge-bench`, which replays 883 verdicts Claude gave in earlier evals (`evals/judge-reference.jsonl`) through a candidate and reports agreement, Cohen's kappa (agreement beyond what the two verdict mixes give by chance) and per-verdict recall and precision, with every disagreement written out. The set is split by fact into `--split dev`, for tuning the judge prompt, and `--split test`, scored once at the end. On the test half Qwen3-14B agrees with Claude on 92% of facts, kappa 0.63, and is stricter: about four in ten of the facts it calls missing, Claude called stated. It shows no preference for its own narrations. Laya, Liquid's d1-2B (zero-shot) and Nemotron 3.5 Bolt E4B agreed less (kappa 0.23 to 0.55). The score varies from run to run, because each run writes new narrations, so judge a prompt change by a clear shift in the total, not by single facts. `--note-rounds 0` turns off the notes verifier, to measure what it adds. `--model claude-sonnet-5-5` narrates with Claude instead of the local model: a ceiling run, to see how much of the gap is the model and how much the prompts. Model calls in flight are capped at `PARALLEL` across all threads.
+
+### Parsing: how well a PDF is read
+
+Everything downstream is written from the parse, so a formula MinerU misreads is narrated wrong. `teacher parse-eval` runs MinerU on three papers (CALM, I-JEPA and BS-RoFormer) and scores each parse against its golden file in `evals/`: `<paper>-truth.md` is MinerU's own Markdown with every error found against the paper's arXiv LaTeX source corrected, so MinerU's layout and formatting choices don't count as mistakes.
+
+```bash
+uv run teacher parse-eval                         # all three papers: MinerU on the GPU, then the judge; about 5 minutes
+uv run teacher parse-eval --paper calm --markdown other-parse.md   # score another parser's output for one paper
+uv run teacher parse-eval --no-judge              # count every difference, without the judge
+```
+
+The PDFs are read from `papers/<name>/`, which git ignores: download CALM ([2510.27688v1](https://arxiv.org/abs/2510.27688)), I-JEPA ([2301.08243v3](https://arxiv.org/abs/2301.08243)) and BS-RoFormer ([2309.02612v2](https://arxiv.org/abs/2309.02612)) into folders starting `CALM`, `JEPA` and `BS-RoFormer` first.
+
+A token diff, section by section (matched by heading number; references left out), finds every difference. One that only changes formatting (a word split or joined, maths written as text, a LaTeX synonym) is settled in code; the judge (`judge/parse`, the local Qwen3-14B) rules on the rest: an invented accent, `z` for `Z`, a lost fraction or a misplaced table tick changes the meaning, lost bold doesn't. Each paper gets:
+
+| Column | |
+|---|---|
+| `diffs`, `tokens`, `changed` | differences from the truth, their size, and how many the judge says change the meaning |
+| `/1k tok` | meaning-changing mistakes per 1,000 tokens of the truth, to compare papers of different lengths |
+| `text NED` | character-level normalised edit distance over the text, formulas and tables left out, as OmniDocBench and Nougat report it |
+| `formulas` | formulas read exactly once normalised, of all formulas in the truth (a simple stand-in for CDM, which renders them) |
+| `TEDS`, `TEDS-S` | tree edit distance similarity per table (PubTabNet's measure), with cell text and on structure only; a lost table scores 0 |
+
+How MinerU and other parsers score is in [docs/parsers.md](docs/parsers.md). A rerun of the judge moves a paper's count by a few, so compare clear shifts.
+
+### The eval log
+
+`evals/log.jsonl` keeps every eval result, one JSON line each: the time, the eval, the branch and commit (and `dirty` if the tree had uncommitted changes), then the eval's own fields (for `parse-eval`: paper, parser, judge, and each column above, with the path of the full report). Lines are only ever appended, never edited or removed, so the file is the history of how each measure moved, across branches. Git merges it as a union (`.gitattributes`), so lines appended on two branches are both kept. An eval reports to it with `results.log_result(eval_name, **fields)`; unit tests write to a temporary log instead.
+
+```bash
+jq -c 'select(.eval == "parse-eval") | [.time[:10], .branch, .paper, .parser, .changed, .text_ned, .teds]' evals/log.jsonl
+```
 
 ## Development
 

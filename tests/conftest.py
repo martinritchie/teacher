@@ -9,6 +9,8 @@ import json
 import os
 import socket
 import re
+import tempfile
+from pathlib import Path
 from contextlib import contextmanager
 from types import SimpleNamespace
 
@@ -25,6 +27,7 @@ import teacher.commands.run as run_mod
 import teacher.episode as episode
 import teacher.llm as llm_mod
 import teacher.part as part
+import teacher.results as results
 import teacher.servers as servers
 import teacher.source as source
 import teacher.tts as tts_mod
@@ -58,7 +61,7 @@ CHUNKERIFY = semchunk.chunkerify
 def unit(request, monkeypatch):
     """Airplane mode for unit tests: sockets reach loopback only. The PDF reads as a short version of its saved
     Markdown (MinerU on the GPU is in a functional test), and tokens are counted as words (loading a real
-    tokenizer takes seconds). `tokenizers` records whose tokenizer chunking asked for."""
+    tokenizer takes seconds). Eval results go to a temporary log. `tokenizers` records whose tokenizer chunking asked for."""
     if not request.node.get_closest_marker("functional"):
         return _unit(monkeypatch)
 
@@ -104,6 +107,9 @@ def _unit(monkeypatch):
 
     monkeypatch.setattr(socket.socket, "connect", offline)
     monkeypatch.setattr(
+        results, "LOG", Path(tempfile.mkdtemp()) / "log.jsonl"
+    )  # never the repo's eval log
+    monkeypatch.setattr(
         source, "_pdf_to_markdown", lambda data: SHORT_MARKDOWN.read_text()
     )
     tokenizers = []
@@ -148,6 +154,7 @@ def _llm(monkeypatch):
             "contributions": lambda: json.dumps(calls.contributions.pop(0) if calls.contributions else CONTRIBUTIONS),
             "notes": lambda: f"Notes {k}.",
             "outline": lambda: json.dumps(method(components)),
+            "parse": lambda: json.dumps({"why": "Stub.", "changed": "$" in block(prompt, "paper") + block(prompt, "parse")}),
             "judge": lambda: json.dumps({"verdict": calls.verdict, "quote": calls.quote if calls.quote is not None else block(prompt, "narration").split("\n")[0]}),
             "leaf notes": lambda: json.dumps({"notes": [f"Note {spelled(k)} a.", f"Note {spelled(k)} b."]}),
             "notes check": lambda: json.dumps({"problems": calls.gaps.pop(0) if calls.gaps else []}),
