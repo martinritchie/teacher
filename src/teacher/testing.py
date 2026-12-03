@@ -38,7 +38,8 @@ def spelled(k):
 
 
 INTRODUCTION = "An introduction in other words."
-CREDITS = {"affiliations": [{"institution": "WeChat AI, at Tencent", "authors": ["Chenze Shao", "Darren Li"]},
+TITLE = "Continuous Autoregressive Language Models"
+CREDITS = {"title": TITLE, "affiliations": [{"institution": "WeChat AI, at Tencent", "authors": ["Chenze Shao", "Darren Li"]},
                             {"institution": "Tsinghua University", "authors": ["Darren Li"]}], "thanks": ""}  # fmt: skip
 AUTHORS = "Chenze Shao and Darren Li are at WeChat AI, at Tencent. Darren Li is also at Tsinghua University."
 CONTRIBUTIONS = {"context": "Context.", "items": [{"problem": "Problem.", "before": "Before.", "new": "New."}]}  # fmt: skip

@@ -3,16 +3,16 @@
 Flow under test:
 1. Load the source (PDF path, PDF URL, arXiv URL, or blog post URL).
 2. Split it into chunks of at most --chunk tokens.
-3. Introduction: the abstract in other words (prompts/episode/introduction.md); one that copies a run of the abstract is written again, once.
-4. Authors by institution, and any thanks, from the front page (prompts/episode/credits.md).
-5. Contributions: from what was heard, the introduction and the conclusion (prompts/episode/contributions.md).
-5. Notes on each chunk (prompts/episode/section_notes.md), then an outline of the method, with thinking on, from every note and what was heard (prompts/episode/planner.md).
-6. For each component of the outline:
+3. The paper: its title, the authors by institution, and any thanks, from the front page (prompts/episode/credits.md).
+4. Contributions: from what was heard, the introduction and the conclusion (prompts/episode/contributions.md).
+5. Introduction: the abstract in other words, after what was heard (prompts/episode/introduction.md); one that copies a run of the abstract is written again, once.
+6. Notes on each chunk (prompts/episode/section_notes.md), then an outline of the method, with thinking on, from every note and what was heard (prompts/episode/planner.md).
+7. For each component of the outline:
    a. A detailer, with thinking on, rewrites the component's purpose, inputs, steps and outputs from the full text of its sections (prompts/episode/detailer.md).
    b. Write one spoken part from the outline, the detailed component, its sections, what was heard and the last sentences of the previous part (prompts/part/writer.md).
    c. A listener writes pseudocode from the narration alone (prompts/part/listener.md).
    d. A checker, with thinking on, compares the pseudocode with the component and its source (prompts/part/checker.md). If there are problems, write the part again with them. One rewrite at most.
-7. Join the chapters (introduction, authors, contributions, then the overview sentence and one part per component) as Markdown under `## ` headings; remove markup, split into paragraphs, and speak."""
+8. Join the chapters (the paper, contributions, introduction, then the overview sentence and one part per component) as Markdown under `## ` headings; remove markup, split into paragraphs, and speak."""
 
 import pytest
 
@@ -25,6 +25,7 @@ from teacher.testing import (
     CONTRIBUTIONS,
     CREDITS,
     INTRODUCTION,
+    TITLE,
     PDF,
     PDF_MARKDOWN,
     SMALL_MODEL,
@@ -75,21 +76,27 @@ def test_chunks_are_the_sources_sections(episode_run):
     assert 'heading="2 AUTOENCODER / 2.1 HIGH-FIDELITY RECONSTRUCTION"' in outline
 
 
-def test_introduction_authors_contributions_then_how_it_works(llm, tts, tmp_path):
-    """The script is an introduction, the authors, the contributions, a sentence naming the method's pieces, then
+def test_the_paper_contributions_introduction_then_how_it_works(llm, tts, tmp_path):
+    """The script is the paper's title and authors, the contributions, an introduction, a sentence naming the method's pieces, then
     one part per piece, each a chapter."""
     llm.components = [component(1, [1]), component(2, [3])]
     run(PDF, "--out", tmp_path)
     overview = "Here is how it works. The method has two pieces: piece 1 and piece 2."
-    assert paragraphs(tts) == [INTRODUCTION, AUTHORS, "Context.", "Problem. Before. New.", overview, "Part one.", "Part two."]  # fmt: skip
+    assert paragraphs(tts) == [f"{TITLE}.", AUTHORS, "Context.", "Problem. Before. New.", INTRODUCTION, overview, "Part one.", "Part two."]  # fmt: skip
     script = (tmp_path / f"{PDF.stem}.md").read_text()
-    assert chapters(script) == [("Introduction", 0), ("Authors", 1), ("Contributions", 2), ("Piece 1", 4), ("Piece 2", 6)]  # fmt: skip
+    assert chapters(script) == [("The paper", 0), ("Contributions", 2), ("Introduction", 4), ("Piece 1", 5), ("Piece 2", 7)]  # fmt: skip
 
 
 def test_introduction_is_written_from_the_abstract_alone(episode_run):
     """The introducer sees only the text under the abstract heading."""
     abstract = block(episode_run.llm.of("introduction")[0].prompt, "abstract")
     assert "continuous" in abstract.lower() and "introduction" not in abstract.lower()
+
+
+def test_introduction_hears_the_paper_and_its_contributions(episode_run):
+    """The introducer hears the title, authors and contributions, so it can tie them together."""
+    heard = block(episode_run.llm.of("introduction")[0].prompt, "heard")
+    assert TITLE in heard and AUTHORS in heard and "Problem. Before. New." in heard
 
 
 def test_introduction_that_copies_the_abstract_is_written_again(llm, tts, tmp_path):
@@ -126,7 +133,7 @@ def test_authors_with_no_institution_are_just_named(llm, tts, tmp_path):
     """A blog names no institutions: an author's own name or a web address given as one is dropped, and the
     authors are simply named."""
     llm.credits = [{"affiliations": [{"institution": "Chenze Shao", "authors": ["Chenze Shao", "Darren Li"]},
-                                     {"institution": "shaochenze.github.io", "authors": ["Chenze Shao"]}], "thanks": ""}]  # fmt: skip
+                                     {"institution": "shaochenze.github.io", "authors": ["Chenze Shao"]}], "thanks": "", "title": TITLE}]  # fmt: skip
     run(PDF, "--out", tmp_path)
     assert paragraphs(tts)[1] == "The authors are Chenze Shao and Darren Li."
 
@@ -135,12 +142,20 @@ def test_a_name_not_on_the_front_page_is_asked_again(llm, tts, tmp_path):
     """A name the front page does not print goes back as a problem, once."""
     llm.credits = [
         {
+            "title": TITLE,
             "affiliations": [{"institution": "Nowhere", "authors": ["Ada Lovelace"]}],
             "thanks": "",
         }
     ]
     run(PDF, "--out", tmp_path, "--no-audio")
     assert "Ada Lovelace" in block(llm.of("credits")[1].prompt, "problems")
+
+
+def test_a_title_not_on_the_front_page_is_asked_again(llm, tts, tmp_path):
+    """A title word the front page does not print goes back as a problem, once."""
+    llm.credits = [{**CREDITS, "title": "Continuous Autoregressive Banana Models"}]
+    run(PDF, "--out", tmp_path, "--no-audio")
+    assert "banana" in block(llm.of("credits")[1].prompt, "problems")
 
 
 def test_thanks_are_said_only_if_the_front_page_thanks_someone(llm, tts, tmp_path):
@@ -151,10 +166,12 @@ def test_thanks_are_said_only_if_the_front_page_thanks_someone(llm, tts, tmp_pat
 
 
 def test_contributions_see_what_was_heard_the_introduction_and_conclusion(episode_run):
-    """The contributions writer hears the introduction and reads the paper's introduction and conclusion."""
+    """The contributions writer hears the title and authors and reads the paper's introduction and conclusion."""
     llm, tts = episode_run.llm, episode_run.tts
     prompt = llm.of("contributions")[0].prompt
-    assert paragraphs(tts)[0] in block(prompt, "heard")
+    assert paragraphs(tts)[0] in block(prompt, "heard") and AUTHORS in block(
+        prompt, "heard"
+    )
     assert block(prompt, "introduction") and block(prompt, "conclusion")
 
 
