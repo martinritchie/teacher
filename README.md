@@ -249,7 +249,7 @@ A token diff, section by section (matched by heading number; references left out
 | `formulas` | formulas read exactly once normalised, of all formulas in the truth (a simple stand-in for CDM, which renders them) |
 | `TEDS`, `TEDS-S` | tree edit distance similarity per table (PubTabNet's measure), with cell text and on structure only; a lost table scores 0 |
 
-MinerU 2.5 in December 2026, judged: CALM 30 meaning-changing mistakes in 67 differences, formulas 213/233, TEDS 0.888 (Table 2's ticks in the wrong columns); I-JEPA 2 in 33, formulas 36/36, TEDS 0.997 (a row of MAE results put under data2vec in Table 1); BS-RoFormer 3 in 11, formulas 41/44, TEDS 0.999. Nemotron 3.5 Parse (triple pass) had 102 in 368 on CALM, nearly all formulas written as text that lose their structure (formulas 132/233, text NED 0.057 against MinerU's 0.005), though its tables are better (TEDS 0.988: it reads Table 2 right). A rerun of the judge moves a paper's count by a few, so compare clear shifts.
+How MinerU and other parsers score is in [docs/parsers.md](docs/parsers.md). A rerun of the judge moves a paper's count by a few, so compare clear shifts.
 
 ### The eval log
 
