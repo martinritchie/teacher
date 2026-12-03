@@ -341,7 +341,7 @@ def parse_eval(
         raise typer.BadParameter("--markdown scores one paper: name it with --paper")
     pdf = lambda n: next((ROOT / "papers").glob(f"{PAPERS[n]}/*.pdf"))  # noqa: E731
     truths = {n: (EVALS / f"{n}-truth.md").read_text() for n in names}
-    parsed = {n: markdown.read_text() if markdown else source._pdf_to_markdown(pdf(n).read_bytes()) for n in names}  # fmt: skip
+    parsed = {n: markdown.read_text() if markdown else source._read_pdf(pdf(n).read_bytes())[0] for n in names}  # fmt: skip
     stamp = time.strftime("%Y%m%d-%H%M%S")
     out.mkdir(parents=True, exist_ok=True)
     for n in names:
