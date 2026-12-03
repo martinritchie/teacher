@@ -88,7 +88,7 @@ Both diagrams are drawn in [Excalidraw](https://excalidraw.com). Each SVG in `do
 
 | Module | Does |
 |---|---|
-| `commands/` | `run`, `batch`, `outline`, `narrate`, `eval` (`evaluate.py`), `judge-bench`, `tts`, `audio-check` and `serve`: options, files in and out, nothing else |
+| `commands/` | `run`, `batch`, `outline`, `narrate`, `eval` (`evaluate.py`), `judge-bench`, `recall`, `parse-eval`, `wiki`, `tts`, `audio-check` and `serve`: options, files in and out, nothing else |
 | `source.py` | Fetch a path or URL, convert a PDF (MinerU), HTML (trafilatura) or Markdown file, cut the references; the first page's text, for the authors |
 | `episode.py` | The `run` script, in chapters: chunking, introduction, authors, contributions, then notes → planner → detailer → a checked part per component |
 | `tree.py` | The outline tree: top-level sections, recursive splitting, the notes loop, narrating a node |
@@ -97,6 +97,7 @@ Both diagrams are drawn in [Excalidraw](https://excalidraw.com). Each SVG in `do
 | `llm.py` | Talking to the model: `agent(name)`, `ask` (one traced call), `ask_until` (ask, check, ask again with the problems), `parallel` |
 | `tts.py` | Strip markup into paragraphs and chapters, synthesise them, write `.md` and `.mp3` with chapter marks; the check for words TTS reads badly |
 | `servers.py` | Start a vLLM server for the length of a `with` block, or use a running one |
+| `results.py` | The append-only eval log, `evals/log.jsonl` |
 | `settings.py` | Models, limits, server flags, sampling, parallelism, environment |
 
 ## Prompts
@@ -169,6 +170,8 @@ Everything a command writes goes under `out/`, which git ignores:
 | `out/outline/<name>.outline.md`, `.json` | `outline` | The nested headings; the tree with each node's text |
 | `out/narrate/<name>.<node>.md` | `narrate` | The narration of one node |
 | `out/eval/<time>.md` | `eval` | The score table, each narration, and each fact's verdict with the judge's quote |
+| `out/parse-eval/<time>.md`, `<time>.<paper>.parsed.md` | `parse-eval` | The summary table, then per paper the differences per section and every ruling; each paper's parse |
+| `evals/log.jsonl` (in git) | `parse-eval` | One line per paper per run, appended, never rewritten (see [The eval log](#the-eval-log)) |
 | `out/<command>/script-model.log`, `out/serve.log` | servers | vLLM logs |
 
 ## Setup
@@ -223,6 +226,38 @@ uv run teacher recall episodes/bs-roformer-2309.02612.md --server http://127.0.0
 ```
 
 A model keeps more than a person on one listen, so it undercounts burying, and one script is one sample: differences of two ideas are within noise.
+
+### Parsing: how well a PDF is read
+
+Everything downstream is written from the parse, so a formula MinerU misreads is narrated wrong. `teacher parse-eval` runs MinerU on three papers (CALM, I-JEPA and BS-RoFormer) and scores each parse against its golden file in `evals/`: `<paper>-truth.md` is MinerU's own Markdown with every error found against the paper's arXiv LaTeX source corrected, so MinerU's layout and formatting choices don't count as mistakes.
+
+```bash
+uv run teacher parse-eval                         # all three papers: MinerU on the GPU, then the judge; about 5 minutes
+uv run teacher parse-eval --paper calm --markdown other-parse.md   # score another parser's output for one paper
+uv run teacher parse-eval --no-judge              # count every difference, without the judge
+```
+
+The PDFs are read from `papers/<name>/`, which git ignores: download CALM ([2510.27688v1](https://arxiv.org/abs/2510.27688)), I-JEPA ([2301.08243v3](https://arxiv.org/abs/2301.08243)) and BS-RoFormer ([2309.02612v2](https://arxiv.org/abs/2309.02612)) into folders starting `CALM`, `JEPA` and `BS-RoFormer` first.
+
+A token diff, section by section (matched by heading number; references left out), finds every difference. One that only changes formatting (a word split or joined, maths written as text, a LaTeX synonym) is settled in code; the judge (`judge/parse`, the local Qwen3-14B) rules on the rest: an invented accent, `z` for `Z`, a lost fraction or a misplaced table tick changes the meaning, lost bold doesn't. Each paper gets:
+
+| Column | |
+|---|---|
+| `diffs`, `tokens`, `changed` | differences from the truth, their size, and how many the judge says change the meaning |
+| `/1k tok` | meaning-changing mistakes per 1,000 tokens of the truth, to compare papers of different lengths |
+| `text NED` | character-level normalised edit distance over the text, formulas and tables left out, as OmniDocBench and Nougat report it |
+| `formulas` | formulas read exactly once normalised, of all formulas in the truth (a simple stand-in for CDM, which renders them) |
+| `TEDS`, `TEDS-S` | tree edit distance similarity per table (PubTabNet's measure), with cell text and on structure only; a lost table scores 0 |
+
+How MinerU and other parsers score is in [docs/parsers.md](docs/parsers.md). A rerun of the judge moves a paper's count by a few, so compare clear shifts.
+
+### The eval log
+
+`evals/log.jsonl` keeps every eval result, one JSON line each: the time, the eval, the branch and commit (and `dirty` if the tree had uncommitted changes), then the eval's own fields (for `parse-eval`: paper, parser, judge, and each column above, with the path of the full report). Lines are only ever appended, never edited or removed, so the file is the history of how each measure moved, across branches. Git merges it as a union (`.gitattributes`), so lines appended on two branches are both kept. An eval reports to it with `results.log_result(eval_name, **fields)`; unit tests write to a temporary log instead.
+
+```bash
+jq -c 'select(.eval == "parse-eval") | [.time[:10], .branch, .paper, .parser, .changed, .text_ned, .teds]' evals/log.jsonl
+```
 
 ## Development
 
