@@ -156,7 +156,7 @@ def _diff(key: str, a: list[str], b: list[str], moves: bool = True) -> list[dict
     """A block of 10+ tokens the parse put elsewhere in its section shows as left out here and added there:
     such a pair is compared with itself instead, so a move is not two mistakes."""
     ops = difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes()
-    out = [{"section": key, "paper": a[i1:i2], "parse": b[j1:j2], "before": a[max(0, i1 - 15) : i1], "after": a[i2 : i2 + 15]} for op, i1, i2, j1, j2 in ops if op != "equal"]  # fmt: skip
+    out: list[dict] = [{"section": key, "paper": a[i1:i2], "parse": b[j1:j2], "before": a[max(0, i1 - 15) : i1], "after": a[i2 : i2 + 15]} for op, i1, i2, j1, j2 in ops if op != "equal"]  # fmt: skip
     for d in [d for d in out if moves and len(d["paper"]) >= 10 and not d["parse"]]:
         similar = lambda e: difflib.SequenceMatcher(None, d["paper"], e["parse"], autojunk=False).ratio() > 0.6  # noqa: E731  # fmt: skip
         if e := next((e for e in out if len(e["parse"]) >= 10 and not e["paper"] and similar(e)), None):  # fmt: skip
@@ -260,7 +260,8 @@ class _TedsCost(Config):
     def __init__(self, structure: bool):
         self.structure = structure
 
-    def rename(self, x, y):
+    def rename(self, node1, node2):
+        x, y = node1, node2
         if x[0] != y[0]:
             return 1.0
         return (
