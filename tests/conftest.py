@@ -148,6 +148,7 @@ def _llm(monkeypatch):
             "contributions": lambda: json.dumps(calls.contributions.pop(0) if calls.contributions else CONTRIBUTIONS),
             "notes": lambda: f"Notes {k}.",
             "outline": lambda: json.dumps(method(components)),
+            "parse": lambda: json.dumps({"why": "Stub.", "changed": "$" in block(prompt, "paper") + block(prompt, "parse")}),
             "judge": lambda: json.dumps({"verdict": calls.verdict, "quote": calls.quote if calls.quote is not None else block(prompt, "narration").split("\n")[0]}),
             "leaf notes": lambda: json.dumps({"notes": [f"Note {spelled(k)} a.", f"Note {spelled(k)} b."]}),
             "notes check": lambda: json.dumps({"problems": calls.gaps.pop(0) if calls.gaps else []}),

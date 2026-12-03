@@ -26,7 +26,7 @@ SHORT_MARKDOWN = (
 SMALL_MODEL = "Qwen/Qwen3-0.6B"  # only its tokenizer is downloaded
 
 
-PHASES = {"# Introduction Writer": "introduction", "# Credits Reader": "credits", "# Contributions Writer": "contributions", "# Notes Writer": "notes", "# Method Planner": "outline", "# Component Detailer": "detail", "# Method Writer": "method", "# Listener": "reconstruct", "# Method Checker": "check", "# Section Splitter": "split", "# Fact Judge": "judge", "# Leaf Note Taker": "leaf notes", "# Notes Verifier": "notes check", "# Grounding Checker": "grounding"}  # fmt: skip
+PHASES = {"# Introduction Writer": "introduction", "# Credits Reader": "credits", "# Contributions Writer": "contributions", "# Notes Writer": "notes", "# Method Planner": "outline", "# Component Detailer": "detail", "# Method Writer": "method", "# Listener": "reconstruct", "# Method Checker": "check", "# Section Splitter": "split", "# Fact Judge": "judge", "# Leaf Note Taker": "leaf notes", "# Notes Verifier": "notes check", "# Grounding Checker": "grounding", "# Parse Judge": "parse"}  # fmt: skip
 
 
 DIGITS = "zero one two three four five six seven eight nine".split()
