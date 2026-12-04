@@ -1,0 +1,123 @@
+##  ABSTRACT
+[p0.b6] Music source separation (MSS) aims to separate a music recording into multiple musically distinct stems, such as vocals, bass, drums, and more. Recently, deep learning approaches such as convolutional neural networks (CNNs) and recurrent neural networks (RNNs) have been used, but the improvement is still limited. In this paper, we propose a novel frequency-domain approach based on a Band-Split RoPE Transformer (called BS-RoFormer). BS-RoFormer relies on a band-split module to project the input complex spectrogram into subband-level representations, and then arranges a stack of hierarchical Transformers to model the inner-band as well as inter-band sequences for multi-band mask estimation. To facilitate training the model for MSS, we propose to use the Rotary Position Embedding (RoPE). The BS-RoFormer system trained on MUSDB18HQ and 500 extra songs ranked the first place in the MSS track of Sound Demixing Challenge (SDX’23). Benchmarking a smaller version of BS-RoFormer on MUSDB18HQ, we achieve state-of-the-art result without extra training data, with 9.80 dB of average SDR.
+
+[p0.b7] Index Terms— Music source separation, band-split, rotary position embedding, Transformer, BS-RoFormer, SDX’23.
+
+## 1 INTRODUCTION
+[p0.b9] Music source separation (MSS) [1, 2] is a task of separating a music recording into musically distinct sources. As defined in the 2015 Signal Separation Evaluation Campaign (SiSEC) [3], researchers are focused on the 4-stem setting: vocals, bass, drums, and other. The MUSDB18 dataset [4] has been used to benchmark the performance. MSS is considered to be a more challenging audio separation task given the complexity of input signals (i.e., stereo, 44.1k Hz sampling rate) and more sources to separate (i.e., 4 or more stems). MSS can benefit various downstream MIR tasks, such as vocal pitch estimation [5], music transcription [6], and so on. MSS may also enable applications such as karaoke-version generation, intelligent music editing and remixing [7], and other music inspired derivative works.
+
+[p0.b10] In recent years, many deep learning approaches have been proposed to tackle the MSS problem. They are typically categorized into frequency-domain and time-domain approaches. Frequencydomain approaches reply on Fourier transform to derive a timefrequency (T-F) representation for input. Then, models such as fully connected neural networks [8], convolutional neural networks (CNNs) [9, 10, 11], and recurrent neural networks (RNNs) [12] are applied. On the other hand, time-domain approaches such as Wave-U-Net [13], ConvTasNet [14], and Demucs [15] build their neural networks directly on the waveform input. Recently, Hybrid Transformer Demucs (HTDemucs) [16] proposes to use a cross-domain Transformer to combine the frequency- and time-domain models.
+
+[p0.b11] Speaking of frequency-domain approaches, most existing models do not make assumptions on weighting the frequency bins based on prior knowledge. Models like CNNs use the same kernels across all frequency bins for all target sources, expecting the models can learn the band-pass mechanism from the data with raw frequency bins. However, this might not be efficient, since different frequency bands may have different patterns that preferably characterize different instrument sources. Recently, band-split mechanism is introduced at the front-end in Band-split RNN (BSRNN) [17] to force the model to learn band-wise features. BSRNN splits the T-F representation into non-overlapping subbands and arranges a stack of interleaved RNNs to simultaneously model the inner-band and interband sequences. This design has demonstrated state-of-the-art result on Musdb18. However, its use of RNN could be still sub-optimal, given that Transformer [18] has constantly shown the superiority in many relevant tasks of sequential data modeling.
+
+[p0.b12] The idea of modeling the T-F representation of music audio using interleaved Transformers has been explored recently [19, 20]. For example, SpecTNT [19] consists of two Transformer encoders in a hierarchical order to model the frequency and time sequences respectively, and then uses the frequency class tokens to connect between the two Transformers. This or similar ideas have shown stateof-the-art performance in various music transcription related tasks [20, 21, 22], but have not been studied for MSS. In this paper, we propose a novel MSS approach based on Band-Split RoPE Transformer (termed as BS-RoFormer) that originates from combining the ideas of band-split and hierarchical Transformer architecture. Making it work, however, is non-trivial, mainly because the model is large, and training it effectively is very memory and time consuming. We introduce the use of Rotary Position Embedding (RoPE) [23] in Transformer significantly improves the performance. Other efforts such as checkpointing, mixed precision, and flash attention [24] could also help the training efficiency. We submitted the BS-RoFormer system to Sound Demixing Challenge 2023 (SDX’23)1, the Music Separation track. Our system ranked the first place and outperformed the second best by a large margin in SDR. In ablation study, we demonstrate the importance of RoPE and that a smaller BS-RoFormer model trained solely on MUSDB18HQ can achieve state-of-the-art performance compared to existing models.
+
+## 2 SYSTEM OVERVIEW
+[p0.b14] Fig. 1 depicts the system. Let $x\in\mathbb{R}^{C\times L}$ denote the audio waveform of the input mixture, where C and L are the numbers of channels and audio samples, respectively. Our frequency-domain MSS system uses the complex spectrogram as input, where x is transformed into a time-frequency (T-F) representation $X\in\mathbb{C}^{C\times T\times F}$ by a short-time Fourier transform (STFT), where T and F are the
+
+[p0.b15] ∗ Equal contribution
+
+[p0.b16] 1https://www.aicrowd.com/challenges/sound-demixing-challenge-2023/
+
+[p1.b0] Fig. 1. The framework of the Band-Split RoFormer system.
+
+[p1.b2] the numbers of frames and frequency bins, respectively. Let $f_{\theta}$ denote a T-F neural network with a set of learnable parameters θ, the output of $f_{\theta}$ can be linear spectrums, ideal binary masks (IBMs), ideal ratio mask (IRMs), or complex IRMs (cIRMs) [25]. We adopt the cIRMs, denoted as $\hat{M}\in\mathbb{C}^{\hat{C}\times T\times F}$ . In this work, the goal of $f_{\theta}$ is to estimate the cIRMs: $\hat{M} = f_{\theta}(X)$ , so that both the magnitude and phase signals of the target source are attained.
+
+[p1.b3] Then, the separated complex spectrogram $\hat{Y}\in\mathbb{C}^{C\times T\times F}$ is obtained by multiplying the cIRM by the input complex spectrogram: $\hat{Y} = \hat{M}\odot X$ . Finally, an inverse STFT (iSTFT) is applied to $\hat{Y}$ to recover the separated signal ŷ in the time-domain. Mean absolute error (MAE) loss between the reference y and output ŷ is used to train $f_{\theta}$ Specifically, the objective loss includes both the time-domain MAE and the multi-resolution complex spectrogram MAE [26]:
+
+[p1.b4] \text {loss} = | | y - \hat {y} | | + \sum_ {s = 0} ^ {S - 1} | | Y ^ {(s)} - \hat {Y} ^ {(s)} | |,\tag{1}
+
+[p1.b5] where $S = 5$ multi-resolution STFTs are used with the window sizes of [4096, 2048, 1024, 512, 256] and a fixed hop size of 147, which is equivalent to 300 frames per second.
+
+## 3 BAND-SPLIT ROPE TRANSFORMER
+[p1.b7] BS-RoFormer consists of a band-split module, RoPE Transformer blocks, and a multi-band mask estimation module.
+
+## 3.1 Band-Split Module
+[p1.b9] In BSRNN [17], it has shown that the band-split strategy can help the frequency-domain approach. One rationale is that the input mixture audio X is a full-band signal, so splitting the bands based on a prior setting can foster the model to purify the learned representations at different bands, gaining the robustness against cross-band vagueness. Following [17], we split X into N uneven non-overlapping subbands along the frequency axis and apply individual multi-layer perceptions (MLPs) to each subband. We denote the output of each subband as $X_{n}\in\mathbb{C}^{C\times T\times F_{n}}$ , where $F_{n}$ is the number of frequency bins in the n-th subband. All subbands $X_{n}$ constitute the entire complex spectrum X, and there is $\sum_{n=1}^{N}F_{n}=F$
+
+[p1.b10] Each MLP consists of a RMSNorm layer [27] followed by a linear layer. The RMSNorm layer regularizes the summed inputs to a neuron in one layer according to root mean square. RMSNorm is an efficient replacement to the LayerNorm normalization [27]. The n-th linear layer contains a learnable matrix with a shape of $(C\times F_n)\times D$ and a learnable bias with a shape of D, where D is the number of features. The transformed output of each subband is denoted as $H_{n}^{0}$ with a shape of $T\times D$ . We stack all $H_{n}^{0}, n = 1, \dots, N,$ along the subband axis to obtain a stacked $H^{0}$ with a shape of $T\times N\times D$ as the input to the RoPE Transformer blocks.
+
+[p1.b11] Algorithm 1 Hierarchical Transformer for a time-frequency input, with parameters $B$: batch size, $T$: frames number, $N$: subband number, and $D$: latent dimension.
+
+Input: $H^l$ with a shape of $B \times T \times N \times D$
+Permute $H^l$ to $(B \times N) \times T \times D$
+Apply a Transformer along $T$.
+Rearrange the above output to $(B \times T) \times N \times D$
+Apply a Transformer along $N$.
+Output: Permute the above output to $H^{l+1}$ with a shape of $B \times T \times N \times D$.
+
+## 3.2 RoPE Transformer Blocks
+[p1.b13] Suppose there are L blocks in RoPE Transformer blocks, each block’s output is denoted as $H_{n}^{l}\in\mathbb{R}^{T\times N\times D}$ . The band-split output $H_{n}^{0}$ serves as the input for the 1-st Transformer block. Different from conventional Transformer encoder that applies self-attention to one-dimensional sequence (e.g., time), our Transformer structure is hierarchical, where interleaved Transformer layers are in turn applied to the time and frequency axes in a Transformer block. The former Transformer, called time-Transformer, models the innerband (local) temporal sequence, while the latter Transformer, called subband-Transformer, handles the inter-band (global) spectral sequence to ensure the information across bands is exchangeable. The process of a Transformer block is presented in Algorithm 1. For time-Transformer, all mini-batches (with a batch size of B) and subbands are stacked; for subband-Transformer, all mini-batches and frames are stacked. All Transformer layers use the same architecture. Fig. 2 depicts a Transformer layer, which consists of an attention module (with rotary position embedding) and a feedforward module.
+
+## 3.2.1 Attention Module with Rotary Position Embedding
+[p1.b15] In an attention module, we first rearrange the input to a shape as needed (see Algorithm 1), followed by a RMSNorm [27]. Then, we apply the query, key, and value layers to predict the query, key, and value [18]: $Q = H^{l}W_{q}, K = H^{l}W_{k}$ , and $V = H^{l}W_{v}$ , where Q. K , and V have the shapes of $D\times Z,$ and Z is the latent dimension. Learnable matrices $W_{q}, W_{k}$ and $W_{v}$ have the shapes of $D\times Z.$ The Q, K, and V are split into multiple heads. For positional encoding, we propose to use the rotary position embedding (RoPE) [23], which are applied as:
+
+[p1.b16] \begin{array}{l} \hat {Q} = \operatorname{Rot} (Q) \\ \hat {K} = \operatorname{Rot} (K) \end{array}\tag{2}
+
+[p1.b17] where Rot(·) is the RoPE encoder [23] shared throughout the entire Transformer blocks. The time-Transformer and subband-Transformer have their own RoPE encoders that apply rotation
+
+[p2.b0] Fig. 2. Diagram of a Transformer layer. This example is a time-Transformer along the temporal sequence and $B^{\prime} = \bar{B}\times N$
+
+[p2.b2] matrices on each embedding in Q and K based on its position of the corresponding sequence. Then, we apply the attention operation by using the processed query, key, and value as follows [18]:
+
+[p2.b3] \text {output} = \text {Dropout} \left(\text {Softmax} (\frac {\hat {Q} \hat {K} ^ {T}}{\sqrt {Z / h}})\right) V,\tag{3}
+
+[p2.b4] where h is the number of heads. Equation (3) is the core part that requires the most computation. To speed up, we employ the FlashAttention technique [24]. After the attention module, a fully-connected layer with Dropout is used. A residual addition is applied between the input and output of the attention module.
+
+[p2.b5] We believe the use of RoPE is crucial in this work. Given the proposed hierarchical Transformer structure, the positional embeddings for the time- and subband-Transformers should be robust to the alternating self-attention operations between the time and subband axes. Directly adding learnable absolute positional embeddings to encode the positions may fail to maintain the scale of norm after repetitive transposed self-attention processes. Since RoPE encodes the relative position by multiplying the context representations with a rotation matrix, we argue this would help preserve the positional information for both time and subband sequences.
+
+## 3.2.2 Feedforward Module
+[p2.b7] The feedforward module consists of a RMSNorm layer, a fully connected layer with GeLU activation [28], and a dropout. Then, one more fully connected layer with dropout is applied. Similarly, we apply a residual addition between the input and output of the feedforward module.
+
+## 3.3 Multi-band Mask Estimation Module
+[p2.b9] We denote the outputs from the RoPE Transformer blocks as $H_{n}^{L}, n = 1, \dots, N.$ Similar to the band-split module, we apply N individual MLP layers to each subband $\bar{H}_n^L$ . Each MLP layer consists of a RMSNorm layer, a fully connected layer followed
+
+[p2.b10] by a Tanh activation, and a fully connected layer followed by a gated linear unit (GLU) layer [29]. The n-th MLP layer outputs the subband mask $\hat{M}_n$ with a shape of $(2\times C)\times T\times F_{n}$ , which contains a mask of real values and a mask of imaginary values. All the outputs are concatenated along the frequency axis to derive a cIRM $\hat{M}\in\mathbb{C}^{C\times T\times F}$
+
+## 4 EXPERIMENTS
+[p2.b12] This section first presents our implementation details of the winning system in Sound Demixing Challenge 2023 (SDX’23). Then, we describe the ablation study on the a smaller version of BS-RoFormer and the effectiveness of Rotary position embedding.
+
+## 4.1 Dataset
+[p2.b14] The Musdb18HQ dataset [4] contains 100 and 50 songs for training and evaluation, respectively. All recordings are stereo with a sampling rate of 44.1k Hz. Each recording contains four stems: vocals, bass, drums, and other. For MDX’23 submission, we also use an “In-House” dataset containing 500 songs: 450 songs are added to the training set, and 50 songs are for validation. Each song has four stems with a sampling rate of 44.1k Hz following [4].
+
+## 4.2 Evaluation Metrics
+[p2.b16] We adopt the signal-to-distortion ratio (SDR) [30] implemented by museval [31] as the evaluation. The SDR score is calculated by:
+
+[p2.b17] S D R (y, \hat {y}) = 1 0 \log_ {1 0} {\frac {| | y | | ^ {2}}{| | \hat {s} - s | | ^ {2}}}\tag{4}
+
+[p2.b18] Higher SDR indicates better separation quality.
+
+## 4.3 Data Augmentation
+[p2.b20] Our model takes a segment of 8-seconds waveform for input and output. For better training efficiency, we maintain a dynamic pool of 8-seconds stem-level segments in the memory. At each training step, the dataloader samples a batch of random 4-stem tuples from the pool. Each stem audio is processed with a random gain in a range of ±3 dB and has a chance of 10% to be replaced with a silence waveform. The four stems of a tuple, which can originate from different songs, are mixed by linear addition to generate a training example. This random-mixing strategy will produce examples that are not musically aligned.
+
+[p2.b21] The dynamic pool has a size (e.g., 512 segments for each stem) larger than the batch size to facilitate wider diversity for a batch, and is updated in a first-in-first-out manner at each training step to remain its size. To add samples to the pool, we crop an 8-seconds segment of 4 stems at a random moment from a full-length song. A stem-level segment must satisfy a loudness level larger than -50 dB.
+
+## 4.4 Implementation Details
+[p2.b23] Band-split Module. We apply a Hann window size of 2048 and a hop size of 10 ms for STFT to compute the complex spectrogram of 8-seconds long input. We use the following band-split scheme: 2 bins per band for frequencies under 1000 Hz, 4 bins per band between 1000 Hz and 2000 Hz, 12 bins per band between 2000 Hz and 4000 Hz, 24 bins per band between 4000 Hz and 8000 Hz, 48 bins per band between 8000 Hz and 16000 Hz, and the remaining bins beyond 16000 Hz equally divided into two bands. This results
+
+[p3.b1] The ⋆ symbol indicates the proposed BS-RoFormer.<table><tbody><tr><td>System</td><td>Vocals</td><td>Bass</td><td>Drums</td><td>Other</td><td>Mean</td></tr><tr><td>1. SAMI-ByteDance⋆</td><td>11.36</td><td>11.15</td><td>10.27</td><td>7.08</td><td>9.97</td></tr><tr><td>2. ZFTurbo [33]</td><td>10.51</td><td>9.94</td><td>9.53</td><td>7.05</td><td>9.26</td></tr><tr><td>3. kimberley jensen</td><td>10.40</td><td>10.06</td><td>9.47</td><td>6.80</td><td>9.18</td></tr><tr><td>4. kuielab [34]</td><td>10.01</td><td>9.72</td><td>9.43</td><td>6.72</td><td>8.97</td></tr><tr><td>5. alina porechina</td><td>9.07</td><td>9.92</td><td>9.29</td><td>6.23</td><td>8.63</td></tr><tr><td>(Baseline) BSRNN [17]</td><td>7.98</td><td>5.63</td><td>6.53</td><td>4.43</td><td>6.14</td></tr></tbody></table>Table 1. SDX’23 Leaderboard C final results (in global SDR).
+
+[p3.b3] in a total of 62 bands. All bands are non-overlapping. We derive this setting referring to [17]. In our pilot study, slightly varying the band-slplit setting does not show significant difference in results.
+
+[p3.b4] Configuration. We use D = 384 for feature dimension, L = 12 for the number of Transformer blocks, 8 heads for each Transformer, and a dropout rate of 0.1. The multi-band mask estimation module utilizes MLPs with a hidden layer dimension of 4D. The resulting model has 93.4M parameters. We use Pytorch-Lightning 2.0 and Exponential Moving Averaging (EMA) with a decay 0.999. For training, we adopt the AdamW optimizer [32] with a learning rate (LR)  $5 \times 10^{-4}$ , and reduce LR by 0.9 every 40k steps. To optimize the GPU memory usage, we employ the checkpointing technique as well as the mixed precision, where the STFT and iSTFT modules use FP32 and all the others use FP16.
+
+[p3.b5] We trained three separation models respectively for vocals, bass, and drums using In-House and the Musdb18HQ training set. For the “other” stem, we subtracted the vocals, bass, and drums signals from the input mixture in the time domain. For each model, the training process lasted for 4 weeks using 16 Nvidia A100-80GB GPUs with a total batch size of 128 (i.e., 8 for each GPU). The model checkpoint with the best validation result was selected.
+
+[p3.b6] Enframe & Deframe. We use a hop size of 4 seconds for segment enframing. Two deframing methods are studied: “truncate&concat” (TC) and “overlap&average” (OA). In TC, we discard the front and rear 2-seconds signals of each segment-level output and concatenate all truncated segments. In OA, each output segment has a 4-second overlap by the next segment at the rear, and the overlapped part is averaged.
+
+## 4.5 SDX’23 MSS Results
+[p3.b8] SDX’23 MSS track featured three leaderboards, A: label noise, B: bleeding, and C: standard music separation. The first two leaderboards set some requirements about robustness, so the submitted systems can be trained only on the provided dataset. Our system participated the standard music separation track, where the submitted systems can be trained on any data with no limitation, so it is more desirable. Table 1 presents the final results on the organizer’s private set for the top-5 systems of SDX’23 MSS leaderboard C [35]. We used TC deframing for the submission.
+
+[p3.b9] Our system (SAMI-ByteDance) outperforms the second best (ZFTurbo) by a large margin (0.71 dB on average), demonstrating the effectiveness of the proposed BF-RoFormer. When comparing the results of vocals, bass, and drums (since we did not train the “other” separator), the average SDR difference is 0.93 dB. In terms of listening experience, we found our model outputs are highly accurate, meaning they contain less residues from the background. However, the resulting spectrogram may look sharp and less foggy compared to that generated by existing CNN-based models, and this might not be a favorable feature to some audiences. According to
+
+[p3.b12] The † symbol indicates MSS systems trained with extra data.The ‡ symbol indicates the results are evaluated on non-HQ version.<table><tbody><tr><td></td><td>Vocals</td><td>Bass</td><td>Drums</td><td>Other</td><td>Avg.</td></tr><tr><td>Conv-TasNet [14]‡</td><td>6.81</td><td>5.66</td><td>6.08</td><td>4.37</td><td>5.73</td></tr><tr><td>Spleeter [36]†‡</td><td>6.86</td><td>5.51</td><td>6.71</td><td>4.55</td><td>5.91</td></tr><tr><td>ResUNet [10]‡</td><td>8.98</td><td>6.04</td><td>6.62</td><td>5.29</td><td>6.73</td></tr><tr><td>HDemucs [37]†</td><td>8.13</td><td>8.76</td><td>8.24</td><td>5.59</td><td>7.68</td></tr><tr><td>BSRNN [17]</td><td>10.01</td><td>7.22</td><td>9.01</td><td>6.70</td><td>8.24</td></tr><tr><td>BSRNN [17]†</td><td>10.47</td><td>8.16</td><td>10.15</td><td>7.08</td><td>8.97</td></tr><tr><td>Sparse HT Demucs [16]†</td><td>9.37</td><td>10.47</td><td>10.83</td><td>6.41</td><td>9.27</td></tr><tr><td>BS-Transformer (L=6, OA)</td><td>9.15</td><td>6.11</td><td>3.08</td><td>4.77</td><td>5.78</td></tr><tr><td>BS-RoFormer (L=6, TC)</td><td>10.68</td><td>11.28</td><td>9.41</td><td>7.68</td><td>9.76</td></tr><tr><td>BS-RoFormer (L=6, OA)</td><td>10.66</td><td>11.31</td><td>9.49</td><td>7.73</td><td>9.80</td></tr><tr><td>BS-RoFormer (L=12, OA)†</td><td>12.72</td><td>13.32</td><td>12.91</td><td>9.01</td><td>11.99</td></tr></tbody></table>Table 2. Median SDRs of different MSS models.
+
+[p3.b14] [35], our model outputs gained more preference from musicians and educators than from music producers in the listening test of SDX23.
+
+## 4.6 Ablation Study
+[p3.b16] We investigate the effects of three aspects: 1) the number of Transformer blocks; 2) RoPE or absolute positional encoding; 3) TC or OA deframing methods. To this end, we implement three smaller variants of the proposed model with L=6. In one variant, we remove the RoPE and add learnable absolute positional embeddings in the attention module, and call it “BS-Transformer,” since it uses a standard Transformer. We train a dedicated separation model for the “other” stem, except “BS-RoFormer $(L=12, \text{OA}),"$ which is our MDX’23 submission. The numbers of parameters for BS-RoFormer and BS-Transformer with L=6 are 72.2M and 72.5M, respectively. Models with L=6 are trained solely on the Musdb18HQ training set using 16 Nvidia V100-32GB GPUs. We do not use the In-House dataset for ablation study. The effective batch size is 64 (i.e., 4 for each GPU) using accumulate grad batches=2.
+
+[p3.b17] Table 2 presents the comparison between our proposed models and existing models. We report the median SDR across the median SDRs over all 1 second chunks of each test song in Musdb18HQ following prior works. First, BS-RoFormer with L=6 is still very competitive and can achieve state-of-the-art performance compared to models trained without extra training data. “BS-RoFormer†(L=12, OA)” outperforms all existing models by a large margin (over 2 dB on average). Second, BS-Transformer without RoPE does not seem to work given the low SDRs, demonstrating that RoPE is crucial in our proposed architecture as discussed in Section 3.2.1. According to our observations, the training progress of BS-Transformer is very slow, and it still remains low SDRs after two weeks of training on Musdb18HQ. Instead, BS-RoFormer models with L=6 get converged within a week. Lastly, the OA deframing shows better performance than TC except vocals. Qualitatively, OA offers smoother song-level quality that can improve the overall listening experience.
+
+## 5 CONCLUSION
+[p3.b19] We have presented the BS-RoFormer model, which is based on a novel hierarchical RoPE Transformer architecture. Its outstanding performance may shed the light on the development of next generation MSS systems. For future work, we would focus on improving the qualitative performance. The sharp sound quality may be improved by introducing overlapping band projection at the front-end.
