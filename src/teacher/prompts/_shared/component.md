@@ -1,6 +1,7 @@
 <component>
 Name: {{ component.name }}
-{% if component.purpose %}Purpose: {{ component.purpose }}
+{% if component.inside %}A piece of: {{ component.inside }}
+{% endif %}{% if component.purpose %}Purpose: {{ component.purpose }}
 {% endif %}{% if component.why %}Why: {{ component.why }}
 {% endif %}{% if component.intuition %}Intuition: {{ component.intuition }}
 {% endif %}{% if component.inputs %}Inputs: {{ component.inputs }}

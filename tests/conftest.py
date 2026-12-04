@@ -134,7 +134,7 @@ def _llm(monkeypatch):
     calls.credits = []
     calls.details, calls.splits, calls.verdict, calls.started = [], {}, "stated", 0
     calls.gaps, calls.quote, calls.unsupported = [], None, []
-    calls.settings, calls.components = {}, None
+    calls.settings, calls.components, calls.inside = {}, None, {}
 
     def reply(messages, info: AgentInfo, model: str):
         if calls.error:
@@ -164,10 +164,11 @@ def _llm(monkeypatch):
             "detail": lambda: (lambda d: d if isinstance(d, str) else json.dumps(d))(calls.details.pop(0) if calls.details else {"purpose": f"Purpose {k}.", "intuition": f"Example {k}.", "inputs": "x", "steps": [f"Detailed step {k}.", "Then hand it on."], "outputs": "y"}),
             "big picture": lambda: BIG_PICTURE,
             "tag": lambda: json.dumps({"kind": "method", "about": "About."}),
-            "find": lambda: json.dumps({"concepts": [{"name": f"name {k}", "summary": "Does."}]}),
-            "parts": lambda: json.dumps({"parts": [{"name": f"part {s}", "summary": "Does.", "sections": [s]} for s in re.findall(r"(?m)^## (\S+)", prompt)]}),
-            "assign": lambda: json.dumps({"part": re.findall(r"(?m)^- (.+?): ", prompt)[0]}),
+            "topics": lambda: json.dumps({"topics": [{"name": f"name {k}", "summary": "Does."}]}),
+            "collate": lambda: json.dumps({"parts": [{"name": f"part {s}", "summary": "Does.", "sections": [s], "pieces": [c for c, p in calls.inside.items() if p == f"part {s}"]} for s in re.findall(r"(?m)^## (\S+)", prompt)]}),
+            "file": lambda: json.dumps({"part": re.findall(r"(?m)^- (.+?)(?: \(a piece of .+?\))?: ", prompt)[0]}),
             "job": lambda: json.dumps({"job": False}),
+            "walk": lambda: json.dumps({"steps": [{"name": "the transform in", "does": "Turns the input into features.", "anchor": "p0.b0"}]}),
             "page": lambda: json.dumps({"what": f"What {k}.", "why": "", "why_quote": "", "intuition": "Picture.", "inputs": "x", "outputs": "y", "hands_to": [], "steps": [f"Page step {k}.", "Then hand it on."], "terms": [{"name": "the code", "meaning": "A vector."}], "numbers": [], "sources": []}),
             "pipeline": lambda: json.dumps({"order": list(reversed(re.findall(r'<part name="([^"]+)">', prompt))), "links": [], "result": ""}),
             "intuition": lambda: f"Intuition {spelled(k)}.",

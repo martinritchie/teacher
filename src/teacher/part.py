@@ -22,6 +22,8 @@ MAX_SOURCE_CHARS = 16000
 # Whether a listener and a checker review each part before a rewrite. With CHECK_PARTS False only symbols that code
 # cannot spell (1/n, Greek letters) send a part back. Set by evals: see README, "The part loop".
 CHECK_PARTS = False
+# Whether the three chapter writers see the part's source text, or only its page (the checker always does).
+WRITER_SOURCE = True
 
 
 class Term(BaseModel):
@@ -70,6 +72,10 @@ class Detail(BaseModel):
 
 class Component(Detail):
     name: str = Field(description="A name from the glossary.")
+    inside: str = Field(
+        default="",
+        description="The component this one is a piece of, by its name; empty if it is not inside another.",
+    )
     chunks: list[int] = Field(
         description="Numbers of the sections that describe this component, most important first."
     )
@@ -177,7 +183,7 @@ def explain(brief: Brief, parts: list[str], llm: Model) -> str:
             not brief.component.intuition or len(brief.component.steps) <= 1
         ):
             continue
-        values = dict(brief) | {"previous": _previous([*parts, *done]), "chapter": "\n\n".join(done), "words": max(round(brief.words * share), 20)}  # fmt: skip
+        values = dict(brief) | {"source": brief.source if WRITER_SOURCE else "", "previous": _previous([*parts, *done]), "chapter": "\n\n".join(done), "words": max(round(brief.words * share), 20)}  # fmt: skip
         done.append(ask_until(_moves[move], llm, lambda text: _problems(text, done), clean=_clean, **values).strip())  # fmt: skip
     return "\n\n".join(d for d in done if d)
 

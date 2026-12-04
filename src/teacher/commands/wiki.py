@@ -24,8 +24,8 @@ def wiki(
         None, help="URL of a running `teacher serve`; skips starting vLLM"
     ),
 ):
-    """Read the source (or reuse <out>/<name>/structure.json from an earlier run), tag its sections, find the parts
-    of its method, write a page for each and a pipeline page that orders them, and list what code finds wrong."""
+    """Read the source (or reuse <out>/<name>/structure.json from an earlier run), tag its sections, find their topics,
+    collate them into parts, write a page for each and a pipeline page that orders them, and list what code finds wrong."""
     folder = out / _name_from(source)
     folder.mkdir(parents=True, exist_ok=True)
     cached = folder / "structure.json"
@@ -43,5 +43,5 @@ def wiki(
         built = build(top, llm)
     write(built, title.split("\n")[0], folder)
     typer.echo(
-        f"Wrote {folder}/index.md: {len(built.concepts)} parts, {len(built.problems)} problem(s)"
+        f"Wrote {folder}/index.md: {len(built.parts)} parts, {len(built.problems)} problem(s)"
     )

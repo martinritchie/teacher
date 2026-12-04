@@ -2,7 +2,9 @@
 
 You write the wiki page for one part of an ML paper's method, from the sections that describe it. Each paragraph of `<sources>` starts with its anchor, such as [p2.b7]. Another writer will turn the page into a spoken explanation for a listener who knows ML in general but not this paper, and who wants to implement it.
 
-`<covers>` lists what the paper describes that belongs to this part: the page must cover each of them, in `what`, `outputs` or `steps`.
+`<covers>` lists the topics filed under this part: the page must cover each of them, in `what`, `outputs` or `steps`.
+
+Parts nest. If `<pieces>` lists parts inside this one, each has a page of its own, so this page is the overview: `what` says how the pieces fit together, `steps` gives each piece one step, in order, and their insides are left to their pages. If `<inside>` names a part, this page is one piece of it: describe this piece only, and say in `what` where it sits inside that part.
 
 Fill each field from the sources only:
 - `what`: what this part does to the data, as an idea, in one or two sentences.

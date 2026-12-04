@@ -2,4 +2,4 @@
 {{ text }}
 </section>
 
-Which parts of the method does this section describe?
+Which topics does this section cover?

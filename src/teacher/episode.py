@@ -168,7 +168,7 @@ def write_episode(
         lambda job: job(), [opening, lambda: [] if sections else all_notes(), the_wiki]
     )
     heard = "\n\n".join(text for _, text in chapters)
-    if wiki and wiki.concepts:
+    if wiki and wiki.parts:
         method, sources = _from_wiki(wiki)
     else:
         notes = notes or all_notes()
@@ -272,11 +272,9 @@ METHOD_WORDS = 1100  # the method chapters' total, about eight minutes; longer i
 
 
 def _from_wiki(wiki: Wiki) -> tuple[Method, list[str]]:
-    """The method as the wiki's parts in pipeline order, each page a component, with its sections' text as its
-    source; the glossary is every page's terms, once each. METHOD_WORDS is shared out by each source's length."""
-    by_name = {c.name: k for k, c in enumerate(wiki.concepts)}
-    order = [by_name[n] for n in dict.fromkeys(wiki.pipeline.order) if n in by_name]
-    order += [k for k in range(len(wiki.concepts)) if k not in order]
+    """The method as the wiki's parts in reading order (a part, then the parts inside it), each page a component,
+    with its sections' text as its source; the glossary is every page's terms, once each. METHOD_WORDS is shared out by each source's length."""
+    order = wiki.ordered()
     sources = ["\n\n".join(f"## {s.number} {s.title}\n\n{s.text()}" for s in wiki.homes[k])[:MAX_SOURCE_CHARS] for k in order]  # fmt: skip
     weights = [
         len(src.split()) ** 0.5 for src in sources
@@ -285,7 +283,7 @@ def _from_wiki(wiki: Wiki) -> tuple[Method, list[str]]:
         min(max(round(METHOD_WORDS * w / sum(weights)), 120), MAX_PART_WORDS)
         for w in weights
     ]
-    components = [Component(name=wiki.concepts[k].name, purpose=p.what, why=p.why, why_quote=p.why_quote, intuition=p.intuition, inputs=p.inputs,
+    components = [Component(name=wiki.parts[k].name, inside=wiki.parts[k].inside, purpose=p.what, why=p.why, why_quote=p.why_quote, intuition=p.intuition, inputs=p.inputs,
                             outputs=p.outputs, steps=p.steps, chunks=[], words=w)
                   for k, p, w in ((k, wiki.pages[k], w) for k, w in zip(order, words))]  # fmt: skip
     terms = {t.name.lower(): Term(name=t.name, symbol=None, meaning=t.meaning) for k in order for t in wiki.pages[k].terms}  # fmt: skip
@@ -302,7 +300,7 @@ def _how_it_works(
     so it cannot skip a step; the chapters are written in order, each continuing the last. Word targets shrink to
     fit what is left of `minutes`, and are capped."""
     components = method.components
-    picture = ask_until(_big_picture, llm, spoken_problems, clean=spell_numbers, heard=heard, glossary=method.glossary, components=components)  # fmt: skip
+    picture = ask_until(_big_picture, llm, spoken_problems, clean=spell_numbers, heard=heard, glossary=method.glossary, components=[c for c in components if not c.inside])  # fmt: skip
     big_picture = f"{_overview(method)}\n\n{picture.strip()}"
     heard += f"\n\n{big_picture}"
     budget = minutes * WORDS_PER_MINUTE - len(heard.split())
@@ -341,7 +339,7 @@ def _headings(chunk: str) -> str:
 
 
 def _overview(method: Method) -> str:
-    names = [c.name for c in method.components]
+    names = [c.name for c in method.components if not c.inside]
     return f"Here is how it works. The method has {_number(len(names))} piece{'s' * (len(names) > 1)}: {_listed(names)}."
 
 

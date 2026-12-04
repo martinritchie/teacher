@@ -27,7 +27,7 @@ SHORT_MARKDOWN = (
 SMALL_MODEL = "Qwen/Qwen3-0.6B"  # only its tokenizer is downloaded
 
 
-PHASES = {"# Introduction Writer": "introduction", "# Credits Reader": "credits", "# Contributions Writer": "contributions", "# Notes Writer": "notes", "# Method Planner": "outline", "# Component Detailer": "detail", "# Method Writer": "method", "# Concept Writer": "method", "# Intuition Writer": "intuition", "# Implementation Writer": "implementation", "# Big Picture Writer": "big picture", "# Section Tagger": "tag", "# Concept Finder": "find", "# Parts Chooser": "parts", "# Part Assigner": "assign", "# Job Checker": "job", "# Concept Page Writer": "page", "# Pipeline Writer": "pipeline", "# Listener": "reconstruct", "# Method Checker": "check", "# Section Splitter": "split", "# Fact Judge": "judge", "# Leaf Note Taker": "leaf notes", "# Notes Verifier": "notes check", "# Grounding Checker": "grounding", "# Parse Judge": "parse"}  # fmt: skip
+PHASES = {"# Introduction Writer": "introduction", "# Credits Reader": "credits", "# Contributions Writer": "contributions", "# Notes Writer": "notes", "# Method Planner": "outline", "# Component Detailer": "detail", "# Method Writer": "method", "# Concept Writer": "method", "# Intuition Writer": "intuition", "# Implementation Writer": "implementation", "# Big Picture Writer": "big picture", "# Section Tagger": "tag", "# Topic Finder": "topics", "# Topic Collator": "collate", "# Topic Filer": "file", "# Job Checker": "job", "# Concept Page Writer": "page", "# Pipeline Writer": "pipeline", "# Pipeline Walker": "walk", "# Listener": "reconstruct", "# Method Checker": "check", "# Section Splitter": "split", "# Fact Judge": "judge", "# Leaf Note Taker": "leaf notes", "# Notes Verifier": "notes check", "# Grounding Checker": "grounding", "# Parse Judge": "parse"}  # fmt: skip
 
 
 DIGITS = "zero one two three four five six seven eight nine".split()
@@ -72,6 +72,7 @@ class Calls(list):
     started: int = 0  # vLLM servers started
     error: Exception | None = None  # raised by every call when set
     components: list[dict] | None = None  # the outline's; default is one per chunk
+    inside: dict = {}  # the collator's nesting: part name -> the part it is inside; default none
     parts: list[str] = []  # replies to the method calls; default "Part k."
     unsupported: list[
         list[str]

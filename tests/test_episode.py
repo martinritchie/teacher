@@ -313,3 +313,43 @@ def test_a_paper_with_structure_is_planned_from_its_wiki(
         "Purpose: What 4." in first.prompt
         and source_of(first) == "## 3 RESULTS\n\nIt works."
     )
+
+
+def test_each_step_of_the_walk_is_covered_by_the_page_of_its_part(
+    llm, tts, tmp_path, monkeypatch
+):
+    """The walker follows the data from input to result; each step goes to one part, whose page must cover it."""
+    from teacher import source
+    from teacher.testing import MINERU_RESULT, SHORT_MARKDOWN
+
+    monkeypatch.setattr(
+        source, "_read_pdf", lambda data: (SHORT_MARKDOWN.read_text(), MINERU_RESULT)
+    )
+    run(PDF, "--out", tmp_path, "--no-audio")
+    assert len(llm.of("walk")) == 1
+    assert (
+        sum("the transform in" in block(c.prompt, "covers") for c in llm.of("page"))
+        == 1
+    )
+
+
+def test_a_part_inside_another_follows_it_and_is_left_out_of_the_pipeline(
+    llm, tts, tmp_path, monkeypatch
+):
+    """The collator may put a part inside another. The pipeline orders the top-level parts only; a part's pieces
+    come straight after it, and its page is told what they are."""
+    from teacher import source
+    from teacher.testing import MINERU_RESULT, SHORT_MARKDOWN
+
+    monkeypatch.setattr(
+        source, "_read_pdf", lambda data: (SHORT_MARKDOWN.read_text(), MINERU_RESULT)
+    )
+    llm.inside = {"part 2.1.1": "part 2.1"}
+    run(PDF, "--out", tmp_path, "--no-audio")
+    assert [t for t, _ in chapters((tmp_path / f"{PDF.stem}.md").read_text())][4:] == ["Part 3", "Part 2.1", "Part 2.1.1", "Part 2"]  # fmt: skip
+    assert 'name="part 2.1.1"' not in llm.of("pipeline")[0].prompt
+    pieces = [
+        block(c.prompt, "pieces") for c in llm.of("page") if "<pieces>" in c.prompt
+    ]
+    assert pieces == ["- part 2.1.1: Does."]
+    assert "three pieces" in (tmp_path / f"{PDF.stem}.md").read_text()
