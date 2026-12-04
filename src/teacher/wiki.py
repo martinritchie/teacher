@@ -149,12 +149,15 @@ _writer = agent("wiki/page", Page, thinks=True)
 _orderer = agent("wiki/pipeline", Pipeline, thinks=True)
 _walker = agent("wiki/walk", Walk, thinks=True)
 MAX_WALK_CHARS = 40000  # about 10k tokens of the method and context sections
+WIKI_PARTS = False  # the old topic/collate/file/job/page/pipeline path; off: build only tags the sections
 
 
 def build(top: list[Section], llm: Model) -> Wiki:
     sections = [s for t in top for s in t.walk() if s.blocks]
     tags = parallel(lambda s: ask(_tagger, llm, Tag(kind="method", about=""), number=s.number, title=s.title, text=s.text()), sections)  # fmt: skip
     method = [s for s, t in zip(sections, tags) if t.kind == "method"]
+    if not WIKI_PARTS:
+        return Wiki(sections, tags, [], [], [], Pipeline(order=[], links=[]), [])
     topics = parallel(lambda s: ask(_finder, llm, Topics(topics=[]), number=s.number, title=s.title, text=s.text()).topics, method)  # fmt: skip
     named = [{"name": f.name, "summary": f.summary, "section": s.id} for s, fs in zip(method, topics) for f in fs]  # fmt: skip
     about = {s.id: t.about for s, t in zip(sections, tags)}
@@ -164,7 +167,9 @@ def build(top: list[Section], llm: Model) -> Wiki:
     homes = [[s for s in method if s.id in ({n["section"] for n in ns} or set(p.sections))] for p, ns in zip(parts, covers)]  # fmt: skip
     walk = _walk([s for s, t in zip(sections, tags) if t.kind != "evaluation"], parts, llm)  # fmt: skip
     for step in walk:
-        k = next(k for k, p in enumerate(parts) if p.name == step["part"])
+        k = next(
+            (k for k, p in enumerate(parts) if p.name == step["part"]), 0
+        )  # a failed filing: the first part
         covers[k].append(step)
         homes[k] += [s for s in sections if s.id == step["section"] and s not in homes[k]]  # fmt: skip
     pages = parallel(lambda k: ask(_writer, llm, _empty(parts[k]), parts=parts, concept=parts[k], inside=parts[k].inside, pieces=[p for p in parts if p.inside == parts[k].name],

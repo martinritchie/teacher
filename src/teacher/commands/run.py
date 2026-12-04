@@ -13,6 +13,7 @@ from typing import Annotated
 
 import typer
 
+import teacher.episode as episode
 from teacher.episode import split_into_chunks, write_episode
 from teacher.llm import record, stage, start_trace
 from teacher.servers import serve_script_model
@@ -40,10 +41,15 @@ def run(
     audio: bool = typer.Option(
         True, help="Speak the script; --no-audio writes the script only"
     ),
+    spine: bool = typer.Option(
+        True,
+        help="With the paper's sections, one chapter per data-walk step; --no-spine: the old wiki parts",
+    ),
 ):
     """Turn a paper or blog post into <name>.md (script) and <name>.mp3 in --out. <name>.trace.jsonl has every
     model call (prompt, output, tokens, seconds), each server's startup time, and the time of each stage."""
     out.mkdir(parents=True, exist_ok=True)
+    episode.SPINE = spine  # the wiki's old parts follow it
 
     start = time.monotonic()
     cache = (

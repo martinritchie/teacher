@@ -14,6 +14,9 @@ Flow under test:
    d. A checker, with thinking on, compares the pseudocode with the component and its source (prompts/part/checker.md). If there are problems, write the part again with them. One rewrite at most.
 8. Join the chapters (the paper, contributions, introduction, then the overview sentence and one part per component) as Markdown under `## ` headings; remove markup, split into paragraphs, and speak."""
 
+import json
+from functools import partial
+
 import pytest
 
 import teacher.episode as episode
@@ -305,7 +308,8 @@ def test_a_paper_with_structure_is_planned_from_its_wiki(
     monkeypatch.setattr(
         source, "_read_pdf", lambda data: (SHORT_MARKDOWN.read_text(), MINERU_RESULT)
     )
-    run(PDF, "--out", tmp_path, "--no-audio")
+    monkeypatch.setattr("teacher.wiki.WIKI_PARTS", True)  # the old parts path
+    run(PDF, "--out", tmp_path, "--no-audio", "--no-spine")
     assert not llm.of("notes") and not llm.of("outline") and not llm.of("detail")
     assert [t for t, _ in chapters((tmp_path / f"{PDF.stem}.md").read_text())][3:] == ["The big picture", "Part 3", "Part 2.1.1", "Part 2.1", "Part 2"]  # fmt: skip
     first = llm.of("method")[0]
@@ -325,7 +329,8 @@ def test_each_step_of_the_walk_is_covered_by_the_page_of_its_part(
     monkeypatch.setattr(
         source, "_read_pdf", lambda data: (SHORT_MARKDOWN.read_text(), MINERU_RESULT)
     )
-    run(PDF, "--out", tmp_path, "--no-audio")
+    monkeypatch.setattr("teacher.wiki.WIKI_PARTS", True)  # the old parts path
+    run(PDF, "--out", tmp_path, "--no-audio", "--no-spine")
     assert len(llm.of("walk")) == 1
     assert (
         sum("the transform in" in block(c.prompt, "covers") for c in llm.of("page"))
@@ -344,8 +349,9 @@ def test_a_part_inside_another_follows_it_and_is_left_out_of_the_pipeline(
     monkeypatch.setattr(
         source, "_read_pdf", lambda data: (SHORT_MARKDOWN.read_text(), MINERU_RESULT)
     )
+    monkeypatch.setattr("teacher.wiki.WIKI_PARTS", True)  # the old parts path
     llm.inside = {"part 2.1.1": "part 2.1"}
-    run(PDF, "--out", tmp_path, "--no-audio")
+    run(PDF, "--out", tmp_path, "--no-audio", "--no-spine")
     assert [t for t, _ in chapters((tmp_path / f"{PDF.stem}.md").read_text())][4:] == ["Part 3", "Part 2.1", "Part 2.1.1", "Part 2"]  # fmt: skip
     assert 'name="part 2.1.1"' not in llm.of("pipeline")[0].prompt
     pieces = [
@@ -353,3 +359,75 @@ def test_a_part_inside_another_follows_it_and_is_left_out_of_the_pipeline(
     ]
     assert pieces == ["- part 2.1.1: Does."]
     assert "three pieces" in (tmp_path / f"{PDF.stem}.md").read_text()
+
+
+STEPS = (("i1", "inference", "band_split into 2 bands", "p0.b3"), ("i2", "inference", "the mask", "p0.b5"), ("t1", "training", "the loss", "p1.b1"))  # fmt: skip
+
+
+def spine_run(llm, tmp_path, monkeypatch, walk=STEPS):
+    """A `teacher run` of the structured paper with faked walk steps (three by default); the script."""
+    from teacher import source
+    from teacher.testing import MINERU_RESULT, SHORT_MARKDOWN
+    from teacher.walk import Step
+
+    monkeypatch.setattr(source, "_read_pdf", lambda data: (SHORT_MARKDOWN.read_text(), MINERU_RESULT))  # fmt: skip
+    walked = []
+
+    def steps(sections, llm, tagged=False):
+        walked.append(tagged)
+        return [Step(id=i, phase=p, name=n, input="x", does=f"Does {n}.", output="y", anchors=[a]) for i, p, n, a in
+                walk]  # fmt: skip
+
+    monkeypatch.setattr(episode.walk, "steps", steps)
+    monkeypatch.setattr(
+        episode, "missing", partial(episode.missing, votes=1)
+    )  # one vote per item keeps it quick
+    run(PDF, "--out", tmp_path, "--no-audio")
+    assert walked == [True]  # the sections were tagged once, by the wiki
+    return (tmp_path / f"{PDF.stem}.md").read_text()
+
+
+def test_with_spine_the_method_is_one_chapter_per_walk_step(llm, tts, tmp_path, monkeypatch):  # fmt: skip
+    """With the paper's sections, after the opening chapters comes the path of the data, said by code, then one
+    chapter per walk step in order, each written by the step writer with the note of the step before. Step names
+    are spoken: numbers in words, no symbols."""
+    script = spine_run(llm, tmp_path, monkeypatch)
+    assert [t for t, _ in chapters(script)] == ["The paper", "Contributions", "Introduction", "The big picture", "Band split into two bands", "The mask", "The loss"]  # fmt: skip
+    assert "Here is the path the data takes. First, band split into two bands. Finally, the mask. Training comes after that: the loss." in script  # fmt: skip
+    writes = llm.of("step writer")
+    assert len(writes) == 3 and "Data one." in writes[1].prompt and not llm.of("outline") and not llm.of("big picture")  # fmt: skip
+
+
+def test_with_spine_a_segment_missing_an_item_is_rewritten_once(llm, tts, tmp_path, monkeypatch):  # fmt: skip
+    """A segment the coverage check finds an item missing from is written again, once, told what is missing; the
+    rewrite is checked too, and kept unless it misses more. Both counts go to the trace."""
+    llm.verdict = "missing"
+    spine_run(llm, tmp_path, monkeypatch)
+    writes = llm.of("step writer")
+    assert len(writes) == 6 and "does not say what goes in" in writes[-1].prompt
+    trace = (tmp_path / f"{PDF.stem}.trace.jsonl").read_text()
+    counts = next(json.loads(line)["coverage_counts"] for line in trace.splitlines() if "coverage_counts" in line)  # fmt: skip
+    assert list(counts) == ["i1", "i2", "t1"] and all(b == a >= 3 for b, a in counts.values())  # fmt: skip
+    phases = [c.phase for c in llm]
+    rewrote = [k for k, p in enumerate(phases) if p == "step writer"][3]
+    assert 2 * phases[rewrote:].count("coverage") == phases.count(
+        "coverage"
+    )  # the rewrites are checked as the drafts were
+
+
+def test_with_spine_an_empty_walk_falls_back_to_the_old_path(llm, tts, tmp_path, monkeypatch):  # fmt: skip
+    """A walk with no steps would leave the method silent: it is recorded, and the planner writes the method."""
+    script = spine_run(llm, tmp_path, monkeypatch, walk=())
+    assert llm.of("outline") and not llm.of("step writer") and "## The big picture" in script  # fmt: skip
+    assert "The walk found no steps" in (tmp_path / f"{PDF.stem}.trace.jsonl").read_text()  # fmt: skip
+
+
+def test_no_spine_keeps_the_wiki_parts(llm, tts, tmp_path, monkeypatch):
+    """--no-spine writes the old layout from the paper's sections: the big picture, then one chapter per wiki part."""
+    from teacher import source
+    from teacher.testing import MINERU_RESULT, SHORT_MARKDOWN
+
+    monkeypatch.setattr(source, "_read_pdf", lambda data: (SHORT_MARKDOWN.read_text(), MINERU_RESULT))  # fmt: skip
+    run(PDF, "--out", tmp_path, "--no-audio", "--no-spine")
+    assert not llm.of("step writer") and llm.of("page")
+    assert [t for t, _ in chapters((tmp_path / f"{PDF.stem}.md").read_text())][3:5] == ["The big picture", "Part 3"]  # fmt: skip

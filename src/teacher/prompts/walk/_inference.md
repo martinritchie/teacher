@@ -1,0 +1,6 @@
+- Start from the raw input exactly as the paper receives it (a long recording, a document, an image) and end with the final output the paper reports (a cleaned signal, generated text, a label).
+- If the paper cuts a long input into pieces before the model and joins the outputs back together, those are the first and last steps, even if it says so only in implementation details.
+- Include the standard steps a paper mentions only in passing, because a listener cannot rebuild the method without them: cutting a long input into chunks and joining them back, a tokenizer in and a detokenizer out, patching an image, adding position information, normalisation, sampling from the output distribution.
+- One step per thing done to the data. A split followed by a projection is two steps.
+- When the model alternates layers that work along different axes or over different groupings of the data, list one step per axis or grouping, in order. The layers inside one such step (normalisation, attention, feedforward, residual) are described in its `does`, not listed as steps.
+- A step that repeats (a stack of identical layers or blocks) is listed once; say in `does` that it repeats.

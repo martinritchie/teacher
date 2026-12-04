@@ -10,59 +10,56 @@ call starts fresh, so it must be small and self-contained: one narrow model call
 ## Pipeline
 
 ```
-parse (MinerU -> Sections of anchored Blocks)          paper.py      unchanged
-  -> tag sections                                       wiki.py       unchanged (evaluation sections are skipped)
-  -> walk(phase="inference"), walk(phase="training")    walk.py       Step lists
-  -> lookup(step) for each step                         lookup.py     Blocks per step (+ key terms)
-  -> write_step(step, blocks, note) in order            spine.py      Segment per step, running Note threaded through
-  -> missing(step, segment) -> rewrite once if any      coverage.py   yes/no calls
-  -> episode: opening chapters, a spoken step list (code), one chapter per step
+parse (MinerU -> Sections of anchored Blocks)      paper.py     unchanged
+  -> tag sections, drop evaluation                  wiki.py      wiki.build (only tags while WIKI_PARTS is off)
+  -> steps(): inference walk -> gap check (one yes/no per uncited paragraph, then a placer)
+              -> training walk (told the inference names) -> refine (one call per step: split into stages)
+              -> de-dupe -> ids                     walk.py
+  -> lookup(step) + keys(step) per step, parallel   lookup.py    own anchors + one yes/no per candidate block
+  -> write_step(step, blocks, note) in order        spine.py     running Note threaded through
+  -> missing(step, segment) (3 votes per item) -> one rewrite; keep the version with fewer misses
+  -> episode: opening chapters, a spoken step list built in code ("The big picture"), one chapter per step
 ```
-The old topic/collate/file/job/page/pipeline path stays in wiki.py and runs only with `wiki.WIKI_PARTS = True`.
+`teacher run --no-spine` (episode.SPINE = False) runs the old path: topic/collate/file/job/page/pipeline
+(wiki.WIKI_PARTS follows `not SPINE`) and per-part chapters. Flags in walk.py: SPLIT, REFINE, GAPS, MAX_STEPS.
 
-## Types (pydantic; shared, change only through the PM)
+## Types and functions (change only through the PM)
 
 ```python
 # walk.py
 class Step(BaseModel):            # also the shape of evals/gold/<paper>/walk.json steps (extra keys ignored)
-    id: str                       # "i1".."iN" inference, "t1".."tN" training, assigned by code in order
+    id: str                       # "i1".. inference, "t1".. training, assigned by code in order
     phase: Literal["inference", "training"]
-    name: str                     # short, e.g. "band split"
-    input: str                    # what the data is when it reaches this step
-    does: str                     # one plain sentence: what happens to the data
-    output: str                   # what the data is after
+    name: str; input: str; does: str; output: str
     why: str = ""                 # the problem this step solves, if the paper gives or implies one
-    anchors: list[str]            # blocks that say it, e.g. ["p1.b9"]; code drops anchors not in the paper
-    key: list[str] = []           # 1-3 terms (or one number) a segment covering the step must mention
+    anchors: list[str]            # real anchors only; an unanchored step is kept and recorded as walk_problem
+    key: list[str] = []           # filled by lookup.keys
 
-def walk(sections: list[Section], llm: Model, phase: str) -> list[Step]
-def steps(sections, llm) -> list[Step]          # both phases, inference first
+def keep(sections, llm) -> list[Section]                      # tag, drop evaluation
+def walk(sections, llm, phase, tagged=False, after=()) -> list[Step]
+def steps(sections, llm, tagged=False) -> list[Step]          # both phases, inference first
 
 # lookup.py
-def index(sections) -> dict[str, Block]         # anchor -> Block, paper order
-def lookup(step: Step, sections, llm) -> list[Block]   # paper order; always includes the step's own anchors
-def tokens(blocks: list[Block]) -> int          # rough token count of the blocks' text (chars / 4)
+def index(sections) -> dict[str, Block]
+def lookup(step, sections, llm) -> list[Block]                # paper order; always the step's own anchors
+def keys(step, blocks, llm) -> list[str]                      # 1-3 terms copied from the blocks (code-checked)
+def tokens(blocks) -> int
 
 # spine.py
-class Note(BaseModel):            # the running note: what the listener has built so far
-    data: str                     # one sentence: what the data looks like now
-    built: list[str]              # one fact (<= 15 words) per earlier step, in order
-class Segment(BaseModel):
-    step: str                     # Step.id
-    text: str                     # spoken script for this step
-    note: Note                    # the note after this step (built grows by exactly one fact)
-
-def write_step(step: Step, blocks: list[Block], note: Note, llm) -> Segment
+class Note(BaseModel): data: str; built: list[str]           # data now; one fact (<= 15 words) per earlier step
+class Segment(BaseModel): step: str; text: str; note: Note    # note after this step: built grows by one
+def write_step(step, blocks, note, llm, problems=(), draft=None) -> Segment   # with draft+problems: a rewrite
 
 # coverage.py
-def missing(step: Step, text: str, llm) -> list[str]   # the items (input, transform, output, each key) not in text
+def missing(step, text, llm, votes=3) -> list[str]            # problem sentences for the items not in text
+def structure_problems(steps, segments, blocks_by_step, source_text) -> list[str]   # code only
 ```
 
 ## Writing rules (step writer)
 
 - Start with the problem: why this step exists. Then the move that solves it.
 - At most two numbers in a segment, ideally inside a tiny worked example ("imagine four frames of audio").
-- Never read out lists of dimensions or hyperparameters; point to the paper ("the exact sizes are in table two").
+- Never read out lists of dimensions or hyperparameters; point to the paper ("the exact sizes are in the paper's implementation details"; never invent a table number).
 - No hyperparameter recap at the end.
 - Short sentences, plain words: it must work by ear (no symbols or digits: `tts.unspoken` checks).
 
@@ -70,5 +67,5 @@ def missing(step: Step, text: str, llm) -> list[str]   # the items (input, trans
 
 One command each, printing a short pass/fail table; details in `out/intrinsic/<eval>-<stamp>.md`. Gold is in
 `evals/gold/<paper>/` (user-checked; never edit it without the user): `structure.json` (the parse), `walk.json`,
-`lookup.json`, `writer.json`. Steps marked `"optional": true` count when matched but are not required.
+`lookup.json`, `writer.json`, `script.json`. Gold steps may omit `phase` (it follows from the id prefix). Steps marked `"optional": true` count when matched but are not required.
 Each eval module is `teacher/intrinsic/<eval>.py` with `run(gold: Path, llm, repeat: int) -> list[Row]`.
