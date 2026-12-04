@@ -15,7 +15,7 @@ parse (MinerU -> Sections of anchored Blocks)      paper.py     unchanged
   -> steps(): inference walk -> gap check (one yes/no per uncited paragraph, then a placer)
               -> training walk (told the inference names) -> refine (one call per step: split into stages)
               -> de-dupe -> ids                     walk.py
-  -> lookup(step) + keys(step) per step, parallel   lookup.py    own anchors + one yes/no per candidate block
+  -> lookup(step) + keys(step) per step, parallel   lookup.py    one yes/no per own or candidate block   
   -> write_step(step, blocks, note) in order        spine.py     running Note threaded through
   -> missing(step, segment) (3 votes per item) -> one rewrite; keep the version with fewer misses
   -> episode: opening chapters, a spoken step list built in code ("The big picture"), one chapter per step
@@ -41,7 +41,7 @@ def steps(sections, llm, tagged=False) -> list[Step]          # both phases, inf
 
 # lookup.py
 def index(sections) -> dict[str, Block]
-def lookup(step, sections, llm) -> list[Block]                # paper order; always the step's own anchors
+def lookup(step, sections, llm) -> list[Block]                # paper order; the own anchors judged about the step (the first if none)
 def keys(step, blocks, llm) -> list[str]                      # 1-3 terms copied from the blocks (code-checked)
 def tokens(blocks) -> int
 

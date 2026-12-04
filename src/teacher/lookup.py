@@ -1,4 +1,4 @@
-"""For each walk step, the anchored blocks that explain it (docs/spine.md): the step's own blocks, plus each nearby
+"""For each walk step, the anchored blocks that explain it (docs/spine.md): the step's own blocks judged about it, plus each nearby
 block that one yes/no call per block finds the step's writer needs, each followed by the blocks that finish its
 sentence after a page break; then, in code, paper order and a token cap. `keys` asks for the terms a segment
 covering the step must mention."""
@@ -10,6 +10,7 @@ from pydantic_ai.models import Model
 
 from teacher.llm import agent, ask, ask_until, parallel
 from teacher.paper import Block, Section
+from teacher.tts import unspoken
 
 MAX_LOOKUP_TOKENS = 2500  # the blocks handed to the step writer
 MAX_FOLLOWERS = 2  # blocks a kept block may pull in after it
@@ -55,15 +56,16 @@ def lookup(step, sections: list[Section], llm: Model) -> list[Block]:
 
 
 def sources(step, sections: list[Section], llm: Model) -> dict[str, str]:
-    """Anchor -> "own", "pick" or "follower", in paper order: the step's own blocks, then each picked block (paper
-    order) with its followers while they fit under MAX_LOOKUP_TOKENS."""
+    """Anchor -> "own", "pick" or "follower", in paper order: the step's own blocks judged about it (the first if
+    none is), then each picked block (paper order) with its followers while they fit under MAX_LOOKUP_TOKENS."""
     blocks, follow, shown = (
         index(sections),
         _followers(sections),
         candidates(step, sections),
     )
     own = [a for a in step.anchors if a in blocks]
-    yes = parallel(lambda c: ask(_judge, llm, About(answer=False), step=step, title=c[0], block=c[1], before=c[2]).answer, shown)  # fmt: skip
+    judged = parallel(lambda c: ask(_judge, llm, About(answer=False), step=step, title=c[0], block=c[1], before=c[2]).answer, [_context(sections)[a] for a in own] + shown)  # fmt: skip
+    own, yes = [a for a, y in zip(own, judged) if y] or own[:1], judged[len(own) :]
     keep = dict.fromkeys(own, "own")
     for a in [*own, *(b.anchor for (_, b, _), y in zip(shown, yes) if y)]:
         group = {a: keep.get(a, "pick")} | {
@@ -81,8 +83,13 @@ def candidates(step, sections: list[Section]) -> list[tuple[str, Block, str]]:
     whose title shares a content word with the step's name; every section if that leaves none."""
     words = lambda t: {w.rstrip("s") for w in re.findall(r"[a-z]+", t.lower()) if w not in STOP and len(w) > 2}  # noqa: E731  # fmt: skip
     near = [s for k, s in enumerate(sections) if words(s.title) & words(step.name) or any(b.anchor in step.anchors for t in sections[max(k - 1, 0) : k + 2] for b in t.blocks)]  # fmt: skip
-    return [(s.title, b, s.blocks[k - 1].text if k and b.kind == "equation" else "") for s in near or sections
-            for k, b in enumerate(s.blocks) if b.kind not in CAPTIONS and b.anchor not in step.anchors]  # fmt: skip
+    context = _context(sections)
+    return [context[b.anchor] for s in near or sections for b in s.blocks if b.kind not in CAPTIONS and b.anchor not in step.anchors]  # fmt: skip
+
+
+def _context(sections: list[Section]) -> dict[str, tuple[str, Block, str]]:
+    """Anchor -> (section title, block, the text before it if it is an equation), as the judge is shown it."""
+    return {b.anchor: (s.title, b, s.blocks[k - 1].text if k and b.kind == "equation" else "") for s in sections for k, b in enumerate(s.blocks)}  # fmt: skip
 
 
 def _followers(sections: list[Section]) -> dict[str, list[str]]:
@@ -108,12 +115,15 @@ def keys(step, blocks: list[Block], llm: Model) -> list[str]:
 
 
 def terms(step, blocks: list[Block], llm: Model) -> list[str]:
-    """The key finder's terms, asked once more if none is in the blocks."""
-    problem = ["None of these terms is written in the blocks. Copy spans of one to four words exactly as the blocks write them, not the step's name."]  # fmt: skip
-    check = lambda t: [] if found(t.terms, blocks) else problem  # noqa: E731
-    return ask_until(
-        _keys, llm, check, fallback=Terms(terms=[]), step=step, blocks=blocks
-    ).terms
+    """The key finder's sayable terms, asked once more if none is in the blocks."""
+    problem = ["None of these terms is written in the blocks in words. Copy spans of one to four words exactly as the blocks write them, with no symbols, not the step's name."]  # fmt: skip
+    check = lambda t: [] if found(sayable(t.terms), blocks) else problem  # noqa: E731
+    return sayable(ask_until(_keys, llm, check, fallback=Terms(terms=[]), step=step, blocks=blocks).terms)  # fmt: skip
+
+
+def sayable(terms: list[str]) -> list[str]:
+    """The terms a writer can say: words and hyphens only, none tts.unspoken flags, each with a word of 3+ letters."""
+    return [t for t in terms if re.fullmatch(r"[\w\s'-]+", t) and not unspoken(t) and re.search(r"[A-Za-z]{3}", t)]  # fmt: skip
 
 
 def found(terms: list[str], blocks: list[Block]) -> list[str]:

@@ -30,10 +30,18 @@ def test_blocks_judged_about_the_step_come_back_in_paper_order_with_followers(ll
 
 
 def test_only_nearby_sections_or_those_sharing_a_word_with_the_step_are_judged(llm):
-    """Neighbours of the step's own section and "Band Layout"; not "Results", captions or the step's own block."""
+    """Neighbours of the step's own section and "Band Layout", and the step's own block; not "Results" or captions."""
     anchors(llm)
     judged = {c.prompt.split('anchor="')[1].split('"')[0] for c in llm.of("about")}
-    assert judged == {"p0.b1", "p0.b3", "p0.b5", "p1.b1", "p1.b3"}
+    assert judged == {"p0.b1", "p0.b3", "p0.b5", "p0.b6", "p1.b1", "p1.b3"}
+
+
+def test_own_anchors_judged_unrelated_are_dropped_but_one_is_always_kept(llm):
+    two = SimpleNamespace(**{**vars(STEP), "anchors": ["p1.b1", "p0.b6"]})
+    llm.picks = ["p0.b6"]
+    assert anchors(llm, two) == ["p0.b6"]
+    llm.picks = []
+    assert anchors(llm, two) == ["p1.b1"]
 
 
 def test_own_anchors_are_kept_and_unknown_ones_dropped(llm):
@@ -69,6 +77,12 @@ def test_keys_are_only_terms_found_in_the_blocks(llm):
     llm.terms = [["band split"], ["Bands", "rotary embedding"]]
     assert keys(STEP, SECTIONS[0].blocks, servers.served(SMALL_MODEL, "")) == ["Bands"]
     assert "band split" in llm.of("keys")[1].prompt and len(llm.of("keys")) == 2
+    llm.terms = [
+        ["Rot(·)", "x2", "of"],
+        ["Rot(·)"],
+    ]  # symbols, digits or no 3-letter word: never said, so dropped
+    assert keys(STEP, SECTIONS[0].blocks, servers.served(SMALL_MODEL, "")) == []
+    assert len(llm.of("keys")) == 4
     assert found([" ", "Spectrograms", "split, the", "band", "and"], SECTIONS[0].blocks) == ["Spectrograms", "split, the", "band"]  # fmt: skip
     assert covers("time-Transformers", "the time transformer") and not covers(
         "map", "bitmap"

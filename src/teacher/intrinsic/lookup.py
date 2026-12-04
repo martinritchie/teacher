@@ -28,7 +28,7 @@ def run(gold: Path, llm: Model, repeat: int) -> list[Row]:
     must = [set(want[s.id]["must"]) for s in steps]
     fine = [m | set(want[s.id]["ok"]) for s, m in zip(steps, must)]
     recall, alone, precision, picks, followers, mean, top, keyed, every, gold_keys, details = [], [], [], [], [], [], [], [], [], [], []  # fmt: skip
-    calls = [len(candidates(s, paper)) for s in steps], [len(candidates(s.model_copy(update={"anchors": []}), paper)) for s in steps]  # fmt: skip
+    calls = [len(candidates(s, paper)) + len(s.anchors) for s in steps], [len(candidates(s.model_copy(update={"anchors": []}), paper)) for s in steps]  # fmt: skip
     for r in range(repeat):
         got = parallel(lambda s: sources(s, paper, llm), steps)
         bare = parallel(lambda s: sources(s.model_copy(update={"anchors": []}), paper, llm), steps)  # fmt: skip
@@ -63,7 +63,7 @@ def run(gold: Path, llm: Model, repeat: int) -> list[Row]:
             for s, g, b, m, f, n, t, bs, c, cb in zip(steps, got, bare, must, fine, counts, said, blocks, *calls)))  # fmt: skip
     return [
         Row("must recall (own anchors removed)", spread(alone), ">= 0.7", avg(alone) >= 0.7, "\n\n".join(details)),
-        Row("must recall (with own anchors)", spread(recall), "info", True),
+        Row("must recall (own anchors judged)", spread(recall), "info", True),
         Row("precision (must or ok)", spread(precision), ">= 0.7", avg(precision) >= 0.7),
         Row("precision of picks (pooled)", spread(picks), "info", True),
         Row("precision of followers (pooled)", spread(followers), "info", True),
