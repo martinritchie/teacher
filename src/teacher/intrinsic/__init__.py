@@ -22,8 +22,10 @@ def sections(gold: Path) -> list[Section]:
     return [s for t in from_mineru(json.loads((gold / "structure.json").read_text()))[1] for s in t.walk() if s.blocks]  # fmt: skip
 
 
-def load(gold: Path, name: str):
-    return json.loads((gold / f"{name}.json").read_text())
+def load(gold: Path, name: str, default=None):
+    """<gold>/<name>.json; `default` if it is missing and a default is given."""
+    f = gold / f"{name}.json"
+    return json.loads(f.read_text()) if default is None or f.exists() else default
 
 
 def spread(xs: list[float]) -> str:
