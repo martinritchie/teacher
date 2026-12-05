@@ -38,7 +38,7 @@ PROFILES = {
     # JSON output allows no free whitespace: with it, the detailer's answer could turn into thousands of blank lines
     # until the token cap, then be retried. vLLM allows that option only with the backend named.
     "Qwen/Qwen3-": {
-        "parallel": 6,
+        "parallel": 8,
         "server": [
             *"--kv-cache-memory-bytes 3758096384 --gpu-memory-utilization 0.9 --max-num-seqs 8 --max-num-batched-tokens 2048".split(),
             *["--max-model-len", str(CONTEXT), "--reasoning-parser", "qwen3"],

@@ -70,3 +70,17 @@ One command each, printing a short pass/fail table; details in `out/intrinsic/<e
 `lookup.json`, `writer.json`, `script.json`, `details.json` (the implementable details per gold step, a draft
 for the user to check; `teacher rebuild` reports depth from it). Gold steps may omit `phase` (it follows from the id prefix). Steps marked `"optional": true` count when matched but are not required.
 Each eval module is `teacher/intrinsic/<eval>.py` with `run(gold: Path, llm, repeat: int) -> list[Row]`.
+
+## Speed (2026-12-04)
+
+- One shared `teacher serve` and several runs or eval repeats at once fill the server: at 8 slots it ran 7.4
+  requests on average with ~10 queued and the KV cache 22% full (generation ~510 tokens/s, against ~230 with one
+  run). The next limit is `--max-num-seqs 8`, not memory.
+- The coverage judge is ~72% of a run's output tokens (one thinking call per item, 3 votes, ~330 tokens each).
+  Its thinking is now off by default (`TEACHER_COVERAGE_THINKS=1` turns it back on). `teacher intrinsic coverage`,
+  2 runs: thinking on 572 s, false flags 0.10, removed keys and steps all caught; off 50 s, false flags 0.04, all
+  caught (against the draft script.json, not yet user-checked). Depth numbers before this change used thinking on:
+  rescore old scripts with the same setting when comparing.
+- Speculative decoding: an n-gram draft gave nothing (237 vs 230 tokens/s; 11-19% of drafts accepted, the output
+  is mostly thinking). An EAGLE-3 head (AngelSlim/Qwen3-14B_eagle3, 1.2 GB) is downloaded but untested; it helps
+  most when few requests run at once.
