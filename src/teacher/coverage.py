@@ -4,6 +4,7 @@ One narrow yes/no call per item, in parallel. A yes whose quote is not in the te
 checks the script's structure: a segment per step, real anchors, and quotes that are in the paper.
 """
 
+import os
 import re
 from typing import TYPE_CHECKING
 
@@ -22,7 +23,8 @@ class Found(BaseModel):
 
 
 KEY = "The key term: "
-_checker = agent("coverage/covered", Found, thinks=True)
+THINKS = os.environ.get("TEACHER_COVERAGE_THINKS", "0") == "1"  # off: 11x faster, as accurate (docs/spine.md)  # fmt: skip
+_checker = agent("coverage/covered", Found, thinks=THINKS)
 
 
 def items(step: "Step") -> list[tuple[str, str]]:
