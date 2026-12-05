@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 from pydantic_ai.models import Model
 
 from teacher.llm import Problems, agent, ask, ask_until
-from teacher.tts import spell_numbers, unspoken
+from teacher.tts import MAX_NUMBERS, NUMBER, spell_numbers, unspoken
 
 MAX_PART_WORDS = 300  # a longer part pads; --minutes only ever shortens
 # About 4k tokens of source per part; keeps the checker inside its window.
@@ -33,12 +33,33 @@ class Term(BaseModel):
 
 
 class Detail(BaseModel):
-    purpose: str = Field(description="One sentence: why this piece exists.")
+    purpose: str = Field(
+        description="One sentence: the concept, what this piece does to the data as an idea, and its place in the pipeline."
+    )
+    why: str = Field(
+        default="",
+        description="The problem it solves and why it is built this way, as the source argues it: what would go wrong without it, or what the simpler alternative misses. Empty if the source gives no reason.",
+    )
+    why_quote: str = Field(
+        default="",
+        description="The sentence of the source that gives that reason, copied exactly. Empty if `why` is.",
+    )
+    intuition: str = Field(
+        default="",
+        description="The mental picture that makes the build obvious: one concrete example in the paper's own setting, followed through this component, e.g. 'an eight-second stereo clip becomes a spectrogram; cut its frequencies into strips, and each strip in each frame becomes one vector'. No analogy the source does not make.",
+    )
     inputs: str = Field(
         description="What comes in, in words, with its rough shape if it has one, e.g. 'one vector per token' or 'the observed data and a prior'. No symbols."
     )
+    standard: list[str] = Field(
+        default=[],
+        description="The standard building blocks it uses (an MLP, a Transformer layer, attention, a normalisation, an activation, an optimiser), each in a few words with only what this paper changes, e.g. 'a pre-norm Transformer layer with rotary position embeddings'. Their insides are never spelled out anywhere.",
+    )
     steps: list[str] = Field(
-        description="What it does, one operation per item, in plain words. An equation becomes the operations it performs. No symbols, subscripts or formulas."
+        json_schema_extra={
+            "maxItems": 5
+        },  # enforced by the decoder's grammar, not by validation
+        description="A naive first implementation, at most five steps, in plain words: what you would write, in order. A standard building block is one step that names it. An equation becomes the operations it performs. Only numbers you cannot implement without. No symbols, subscripts or formulas.",
     )
     outputs: str = Field(
         description="What comes out, and which other component uses it."
@@ -103,7 +124,7 @@ def write_part(
 
     def check(part: str) -> list[str]:
         if not CHECK_PARTS:
-            symbols = unspoken(part)
+            symbols = spoken_problems(part)
             if log is not None:
                 log.append({"draft": part, "checker": [], "symbols": symbols})
             return symbols
@@ -126,6 +147,30 @@ def write_part(
     return ask_until(
         _writer, llm, check, clean=spell_numbers, **values
     ).strip()  # numbers in words without a rewrite
+
+
+MOVES = {
+    "concept": 0.35,
+    "intuition": 0.25,
+    "implementation": 0.4,
+}  # a chapter's calls, in order, and their share of its words
+_moves = {m: agent(f"part/{m}") for m in MOVES}
+
+
+def explain(brief: Brief, parts: list[str], llm: Model) -> str:
+    """A chapter in three narrow calls, each continuing the last: the concept and why, the intuition, then a
+    naive implementation. Each is checked for symbols, letter shapes and too many numbers."""
+    done: list[str] = []
+    for move, share in MOVES.items():
+        values = dict(brief) | {"previous": _previous([*parts, *done]), "chapter": "\n\n".join(done), "words": max(round(brief.words * share), 20)}  # fmt: skip
+        done.append(ask_until(_moves[move], llm, spoken_problems, clean=spell_numbers, **values).strip())  # fmt: skip
+    return "\n\n".join(d for d in done if d)
+
+
+def spoken_problems(text: str) -> list[str]:
+    """What TTS would read badly, and numbers beyond the few a first implementation needs."""
+    numbers = NUMBER.findall(text)
+    return unspoken(text) + ([f"Say at most two numbers, those a first implementation needs; leave out the others: {', '.join(numbers)}"] if len(numbers) > MAX_NUMBERS else [])  # fmt: skip
 
 
 def _previous(parts: list[str]) -> str:

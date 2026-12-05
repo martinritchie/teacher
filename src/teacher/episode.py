@@ -16,6 +16,7 @@ import semchunk
 from pydantic import BaseModel, Field
 from pydantic_ai.models import Model
 
+from teacher.judge import _quoted
 from teacher.llm import agent, ask, ask_until, parallel
 from teacher.part import (
     MAX_PART_WORDS,
@@ -24,10 +25,11 @@ from teacher.part import (
     Component,
     Detail,
     Term,
-    write_part,
+    explain,
+    spoken_problems,
 )
 from teacher.settings import SCRIPT_MODEL, WORDS_PER_MINUTE
-from teacher.tts import unspoken
+from teacher.tts import spell_numbers, unspoken
 
 MAX_SECTION_CHARS = 12000  # about 3k tokens of abstract, introduction or conclusion
 COPIED_WORDS = 8  # a run of this many words taken from the abstract is a quotation, not a paraphrase
@@ -105,6 +107,7 @@ _contributions_writer = agent("episode/contributions", Contributions)
 _section_notes = agent("episode/section_notes")
 _planner = agent("episode/planner", Method, thinks=True)
 _detailer = agent("episode/detailer", Detail, thinks=True)
+_big_picture = agent("episode/big_picture")
 
 
 def split_into_chunks(markdown: str, model: str, max_tokens: int) -> list[str]:
@@ -154,9 +157,8 @@ def write_episode(
     heard = "\n\n".join(text for _, text in chapters)
     headings = [_headings(c) for c in chunks]
     method = ask(_planner, llm, notes=notes, headings=headings, heard=heard)
-    budget = minutes * WORDS_PER_MINUTE - len(heard.split())
-    parts = _how_it_works(method, chunks, heard, budget, llm)
-    parts[0] = f"{_overview(method)}\n\n{parts[0]}"
+    big_picture, parts = _how_it_works(method, chunks, heard, minutes, llm)
+    chapters.append(("The big picture", big_picture))
     chapters += [(c.name[:1].upper() + c.name[1:], p) for c, p in zip(method.components, parts)]  # fmt: skip
     return "\n\n".join(f"## {title}\n\n{text}" for title, text in chapters if text)
 
@@ -227,31 +229,39 @@ def _credits(front: str, llm: Model) -> str:
 
 
 def _how_it_works(
-    method: Method, chunks: list[str], heard: str, budget: int, llm: Model
-) -> list[str]:
-    """One checked part per component, its mechanism first rewritten from its sections. The rewrites run at
-    once, as none depends on another or on a part; the parts are written in order, each continuing the last.
-    Word targets are the planner's, shrunk to fit `budget` and capped."""
-    scale = min(1, max(budget, 0) / max(sum(c.words for c in method.components), 1))
+    method: Method, chunks: list[str], heard: str, minutes: int, llm: Model
+) -> tuple[str, list[str]]:
+    """The big picture, then one chapter per component. Each component's mechanism is first rewritten from its
+    sections, all at once; a reason the source does not give is dropped. The big picture is written from those
+    checked components, so it cannot skip a step; the chapters are written in order, each continuing the last.
+    Word targets are the planner's, shrunk to fit what is left of `minutes` and capped."""
 
-    def detailed(c: Component) -> Detail:
+    def detailed(c: Component) -> Component:
         fallback = Detail(**c.model_dump(include=set(Detail.model_fields)))
-        return ask(_detailer, llm, fallback, glossary=method.glossary, outline=method.components, component=c, source=_source(c.chunks, chunks))  # fmt: skip
-
-    parts: list[str] = []
-    for c, detail in zip(method.components, parallel(detailed, method.components)):
         source = _source(c.chunks, chunks)
+        d = ask(_detailer, llm, fallback, glossary=method.glossary, outline=method.components, component=c, source=source)  # fmt: skip
+        d = d if _quoted(d.why_quote, source) else d.model_copy(update={"why": ""})
+        return c.model_copy(update=d.model_dump())
+
+    components = parallel(detailed, method.components)
+    picture = ask_until(_big_picture, llm, spoken_problems, clean=spell_numbers, heard=heard, glossary=method.glossary, components=components)  # fmt: skip
+    big_picture = f"{_overview(method)}\n\n{picture.strip()}"
+    heard += f"\n\n{big_picture}"
+    budget = minutes * WORDS_PER_MINUTE - len(heard.split())
+    scale = min(1, max(budget, 0) / max(sum(c.words for c in components), 1))
+    parts: list[str] = []
+    for c in components:
         brief = Brief(
-            component=c.model_copy(update=detail.model_dump()),
-            outline=method.components,
-            source=source,
+            component=c,
+            outline=components,
+            source=_source(c.chunks, chunks),
             words=max(min(round(c.words * scale), MAX_PART_WORDS), 80),
             heard=heard,
             glossary=method.glossary,
             key_numbers=method.key_numbers,
         )
-        parts.append(write_part(brief, parts, llm))
-    return parts
+        parts.append(explain(brief, parts, llm))
+    return big_picture, parts
 
 
 def _source(numbers: list[int], chunks: list[str]) -> str:

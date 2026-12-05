@@ -13,6 +13,7 @@ from teacher.commands.audio_check import audio_check
 from teacher.commands.judge_bench import judge_bench
 from teacher.commands.outline import outline
 from teacher.commands.parse_eval import parse_eval
+from teacher.commands.recall import recall
 from teacher.commands.run import run
 from teacher.commands.serve import serve
 from teacher.commands.tts import tts
@@ -29,6 +30,7 @@ app.command(name="narrate", rich_help_panel=SCRIPT)(narrate_node)
 app.command(name="eval", rich_help_panel=SCRIPT)(evaluate)
 app.command(name="judge-bench", rich_help_panel=SCRIPT)(judge_bench)
 app.command(name="parse-eval", rich_help_panel=SCRIPT)(parse_eval)
+app.command(rich_help_panel=SCRIPT)(recall)
 app.command(rich_help_panel=VOICE)(tts)
 app.command(name="audio-check", rich_help_panel=VOICE)(audio_check)
 app.command(rich_help_panel=SERVER)(serve)

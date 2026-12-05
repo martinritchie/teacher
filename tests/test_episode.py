@@ -22,6 +22,7 @@ from teacher.settings import SCRIPT_MODEL, WORDS_PER_MINUTE
 from teacher.tts import chapters
 from teacher.testing import (
     AUTHORS,
+    BIG_PICTURE,
     CONTRIBUTIONS,
     CREDITS,
     INTRODUCTION,
@@ -77,14 +78,15 @@ def test_chunks_are_the_sources_sections(episode_run):
 
 
 def test_the_paper_contributions_introduction_then_how_it_works(llm, tts, tmp_path):
-    """The script is the paper's title and authors, the contributions, an introduction, a sentence naming the method's pieces, then
-    one part per piece, each a chapter."""
+    """The script is the paper's title and authors, the contributions, an introduction, the big picture (a
+    sentence naming the method's pieces, then the planner's walk through it), then one part per piece, each a
+    chapter."""
     llm.components = [component(1, [1]), component(2, [3])]
     run(PDF, "--out", tmp_path)
     overview = "Here is how it works. The method has two pieces: piece 1 and piece 2."
-    assert paragraphs(tts) == [f"{TITLE}.", AUTHORS, "Context.", "Problem. Before. New.", INTRODUCTION, overview, "Part one.", "Part two."]  # fmt: skip
+    assert paragraphs(tts) == [f"{TITLE}.", AUTHORS, "Context.", "Problem. Before. New.", INTRODUCTION, overview, BIG_PICTURE, "Part one.", "Intuition one.", "Implementation one.", "Part two.", "Intuition two.", "Implementation two."]  # fmt: skip
     script = (tmp_path / f"{PDF.stem}.md").read_text()
-    assert chapters(script) == [("The paper", 0), ("Contributions", 2), ("Introduction", 4), ("Piece 1", 5), ("Piece 2", 7)]  # fmt: skip
+    assert chapters(script) == [("The paper", 0), ("Contributions", 2), ("Introduction", 4), ("The big picture", 5), ("Piece 1", 7), ("Piece 2", 10)]  # fmt: skip
 
 
 def test_introduction_is_written_from_the_abstract_alone(episode_run):
@@ -203,11 +205,12 @@ def test_each_part_gets_its_component_and_its_chunks(llm, tts, tmp_path):
     joined = "\n\n".join(chunk(notes[k]) for k in (2, 0, 1))
     assert source_of(parts[0]) == joined
     assert source_of(parts[1]) == chunk(notes[2])
-    assert 'part on "piece 2"' in parts[1].prompt and len(parts) == 2
+    assert 'of "piece 2"' in parts[1].prompt and len(parts) == 2
 
 
-def test_each_component_is_detailed_from_its_sections(llm, tts, tmp_path, checked):
-    """Before the parts are written, every component's mechanism is rewritten from its sections, all at once; the writer and checker get the rewrite. Name, sections and words stay the outline's."""
+def test_each_component_is_detailed_from_its_sections(llm, tts, tmp_path):
+    """Before the big picture and the parts are written, every component's mechanism is rewritten from its sections,
+    all at once; both get the rewrite. Name, sections and words stay the outline's."""
     llm.components = [component(1, [3]), component(2, [2])]
     run(PDF, "--out", tmp_path, "--no-audio")
     notes, details, parts = llm.of("notes"), llm.of("detail"), llm.of("method")
@@ -222,8 +225,13 @@ def test_each_component_is_detailed_from_its_sections(llm, tts, tmp_path, checke
     assert (
         "1. Detailed step 2." in parts[1].prompt and "1. Step 2." not in parts[1].prompt
     )
-    assert 'part on "piece 2"' in parts[1].prompt
-    assert "1. Detailed step 1." in llm.of("check")[0].prompt
+    assert 'of "piece 2"' in parts[1].prompt
+    picture = llm.of("big picture")[0]
+    assert llm.index(details[-1]) < llm.index(picture) < llm.index(parts[0])
+    assert (
+        "1. Detailed step 1." in picture.prompt
+        and "1. Detailed step 2." in picture.prompt
+    )
 
 
 def test_a_detail_with_no_valid_answer_keeps_the_outline(llm, tts, tmp_path):
@@ -259,7 +267,7 @@ def test_minutes_shrinks_the_targets_to_fit(llm, tts, tmp_path):
     """If the outline's targets do not fit in what is left of --minutes after the opening chapters, they shrink in proportion."""
     llm.components = [component(1, [1], 200), component(2, [2], 400)]
     run(PDF, "--out", tmp_path, "--minutes", 3)
-    heard = " ".join(paragraphs(tts)[:-3])
+    heard = " ".join(paragraphs(tts)[:-6])
     left = 3 * WORDS_PER_MINUTE - len(heard.split())
     assert sum(targets(llm)) == pytest.approx(left, abs=3)
     assert targets(llm)[1] == pytest.approx(2 * targets(llm)[0], abs=1)
@@ -269,7 +277,7 @@ def test_only_the_outline_and_detail_think(episode_run):
     """Thinking is on for the outline and the check and off for everything else, each with Qwen3's sampling for its mode."""
     llm = episode_run.llm
     thinks = {p: s["extra_body"]["chat_template_kwargs"]["enable_thinking"] for p, s in llm.settings.items()}  # fmt: skip
-    assert thinks == {"introduction": False, "credits": False, "contributions": False, "notes": False, "outline": True, "detail": True, "method": False}  # fmt: skip
+    assert thinks == {"introduction": False, "credits": False, "contributions": False, "notes": False, "outline": True, "detail": True, "big picture": False, "method": False, "intuition": False, "implementation": False}  # fmt: skip
 
 
 def test_run_with_a_claude_model_chunks_with_the_local_tokenizer(
