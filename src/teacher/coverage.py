@@ -22,9 +22,27 @@ class Found(BaseModel):
     quote: str = Field(description="The segment's words that convey the item, copied exactly; empty if absent.")  # fmt: skip
 
 
+class Reason(BaseModel):
+    supported: bool
+    quote: str = Field(description="The source's words that give or imply the reason, copied exactly; empty if none.")  # fmt: skip
+
+
 KEY = "The key term: "
 THINKS = os.environ.get("TEACHER_COVERAGE_THINKS", "0") == "1"  # off: 11x faster, as accurate (docs/spine.md)  # fmt: skip
 _checker = agent("coverage/covered", Found, thinks=THINKS)
+_reason = agent("coverage/reason", Reason, thinks=True)
+
+
+def grounded(text: str, source: str, llm, votes: int = 3) -> bool:
+    """Whether the source gives or implies the reason the segment opens with (a majority of `votes` calls; a yes
+    whose quote is not in the source is a no)."""
+    opening = " ".join(re.split(r"(?<=[.!?])\s+", text.strip())[:2])
+    found = [ask(_reason, llm, Reason(supported=True, quote=""), opening=opening, source=source) for _ in range(votes)]  # fmt: skip
+    return (
+        2
+        * sum(r.supported and (not r.quote or _quoted(r.quote, source)) for r in found)
+        > votes
+    )
 
 
 def items(step: "Step") -> list[tuple[str, str]]:
@@ -32,7 +50,8 @@ def items(step: "Step") -> list[tuple[str, str]]:
     return [(f"What goes into the step: {step.input}", f"The segment does not say what goes in: {step.input}"),
             (f"What the step does: {step.does}", f"The segment does not say what the step does: {step.does}"),
             (f"What comes out of the step: {step.output}", f"The segment does not say what comes out: {step.output}"),
-            *((f"{KEY}{k}", f"The segment does not mention the key term: {k}") for k in step.key)]  # fmt: skip
+            *((f"{KEY}{k}", f"The segment does not mention the key term: {k}") for k in step.key),
+            *((f"A detail of how the step works: {d}", f"The segment leaves out this operation: {d}") for d in getattr(step, "details", []))]  # fmt: skip
 
 
 def present(item: str, text: str, llm, votes: int = 1) -> tuple[bool, str]:
@@ -59,9 +78,16 @@ def check(step: "Step", text: str, llm, votes: int = 3) -> list[tuple[str, bool,
     return [(problem, ok, quote) for (_, problem), (ok, quote) in zip(items(step), found)]  # fmt: skip
 
 
-def missing(step: "Step", text: str, llm, votes: int = 3) -> list[str]:
-    """The items (input, transform, output, each key) not in text, as problems for a rewriter."""
-    return [problem for problem, ok, _ in check(step, text, llm, votes) if not ok]
+def missing(
+    step: "Step", text: str, llm, votes: int = 3, source: str = ""
+) -> list[str]:
+    """The items (input, transform, output, each key and detail) not in text, as problems for a rewriter; with the
+    step's `source` text, also an opening reason the source does not give."""
+    reason = [] if not source or grounded(text, source, llm, votes) else [
+        "The opening gives a reason the paper does not. Open with the step's Why if it is given, else with what the next step needs from this one."]  # fmt: skip
+    return [
+        problem for problem, ok, _ in check(step, text, llm, votes) if not ok
+    ] + reason
 
 
 def structure_problems(steps, segments, blocks_by_step: dict, source_text: str) -> list[str]:  # fmt: skip

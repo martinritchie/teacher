@@ -31,6 +31,12 @@ def test_steps_are_numbered_by_phase_with_unknown_anchors_and_repeats_dropped(ll
     assert "- the mask" in llm.of("training walk")[0].prompt and len(llm.of("tag")) == 1
 
 
+def test_a_gap_step_put_first_that_does_not_act_on_the_raw_input_is_dropped(llm):
+    llm.first = False
+    walked = walk_mod.steps(SECTIONS, servers.served(SCRIPT_MODEL, ""))
+    assert "the chunking" not in [s.name for s in walked] and len(llm.of("first")) == 1
+
+
 def test_one_call_lists_both_phases_without_split(llm, monkeypatch):
     monkeypatch.setattr(walk_mod, "SPLIT", False)
     walked = walk_mod.steps(SECTIONS, servers.served(SCRIPT_MODEL, ""), tagged=True)

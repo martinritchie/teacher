@@ -161,5 +161,112 @@
     "Examples mix four random stems with ±3 dB gain and 10% silence."
    ]
   }
+ },
+ {
+  "draft": true,
+  "step": {
+   "id": "i3",
+   "name": "band split",
+   "input": "the complex spectrogram X (C × T × F)",
+   "does": "The frequency axis is cut into 62 uneven, non-overlapping subbands: narrow bands (2 bins) at low frequencies and ever wider bands higher up.",
+   "output": "N = 62 subband spectrograms X_n, each C × T × F_n, whose bins add up to F",
+   "why": "Different frequency bands carry different patterns for different instruments, so splitting by a prior band layout pushes the model to learn band-wise features.",
+   "anchors": [
+    "p1.b9",
+    "p2.b23"
+   ],
+   "key": [
+    "subbands",
+    "uneven widths"
+   ]
+  },
+  "blocks": [
+   {
+    "anchor": "p1.b9",
+    "text": "In BSRNN [17], it has shown that the band-split strategy can help the frequency-domain approach. One rationale is that the input mixture audio X is a full-band signal, so splitting the bands based on a prior setting can foster the model to purify the learned representations at different bands, gaining the robustness against cross-band vagueness. Following [17], we split X into N uneven non-overlapping subbands along the frequency axis and apply individual multi-layer perceptions (MLPs) to each subband. We denote the output of each subband as $X_{n}\\in\\mathbb{C}^{C\\times T\\times F_{n}}$ , where $F_{n}$ is the number of frequency bins in the n-th subband. All subbands $X_{n}$ constitute the entire complex spectrum X, and there is $\\sum_{n=1}^{N}F_{n}=F$"
+   },
+   {
+    "anchor": "p2.b23",
+    "text": "Band-split Module. We apply a Hann window size of 2048 and a hop size of 10 ms for STFT to compute the complex spectrogram of 8-seconds long input. We use the following band-split scheme: 2 bins per band for frequencies under 1000 Hz, 4 bins per band between 1000 Hz and 2000 Hz, 12 bins per band between 2000 Hz and 4000 Hz, 24 bins per band between 4000 Hz and 8000 Hz, 48 bins per band between 8000 Hz and 16000 Hz, and the remaining bins beyond 16000 Hz equally divided into two bands. This results"
+   },
+   {
+    "anchor": "p0.b11",
+    "text": "Speaking of frequency-domain approaches, most existing models do not make assumptions on weighting the frequency bins based on prior knowledge. Models like CNNs use the same kernels across all frequency bins for all target sources, expecting the models can learn the band-pass mechanism from the data with raw frequency bins. However, this might not be efficient, since different frequency bands may have different patterns that preferably characterize different instrument sources. Recently, band-split mechanism is introduced at the front-end in Band-split RNN (BSRNN) [17] to force the model to learn band-wise features. BSRNN splits the T-F representation into non-overlapping subbands and arranges a stack of interleaved RNNs to simultaneously model the inner-band and interband sequences. This design has demonstrated state-of-the-art result on Musdb18. However, its use of RNN could be still sub-optimal, given that Transformer [18] has constantly shown the superiority in many relevant tasks of sequential data modeling."
+   }
+  ],
+  "note_in": {
+   "data": "a complex spectrogram X of shape C × T × F (channels × frames × frequency bins)",
+   "built": [
+    "The song is cut into 8-second stereo segments with a 4-second hop.",
+    "An STFT turns each segment into a complex spectrogram: channels × frames × bins."
+   ]
+  },
+  "note_out": {
+   "data": "N subband spectrograms X_n, each C × T × F_n, whose bins add up to F",
+   "built": [
+    "The song is cut into 8-second stereo segments with a 4-second hop.",
+    "An STFT turns each segment into a complex spectrogram: channels × frames × bins.",
+    "The frequency axis is split into uneven subbands, narrow low and wide high."
+   ]
+  }
+ },
+ {
+  "draft": true,
+  "step": {
+   "id": "i8",
+   "name": "multi-band mask estimation",
+   "input": "the output grid H^L, one T × D sequence per subband",
+   "does": "Each subband gets its own MLP (RMSNorm, linear + Tanh, linear + GLU) that outputs a real and an imaginary mask for that band's bins; the band masks are concatenated along frequency.",
+   "output": "a complex ideal ratio mask (cIRM) M̂ of shape C × T × F",
+   "why": "A complex mask lets the model recover both the magnitude and the phase of the target source.",
+   "anchors": [
+    "p2.b9",
+    "p2.b10"
+   ],
+   "key": [
+    "mask estimation",
+    "GLU",
+    "complex ideal ratio mask"
+   ]
+  },
+  "blocks": [
+   {
+    "anchor": "p2.b9",
+    "text": "We denote the outputs from the RoPE Transformer blocks as $H_{n}^{L}, n = 1, \\dots, N.$ Similar to the band-split module, we apply N individual MLP layers to each subband $\\bar{H}_n^L$ . Each MLP layer consists of a RMSNorm layer, a fully connected layer followed"
+   },
+   {
+    "anchor": "p2.b10",
+    "text": "by a Tanh activation, and a fully connected layer followed by a gated linear unit (GLU) layer [29]. The n-th MLP layer outputs the subband mask $\\hat{M}_n$ with a shape of $(2\\times C)\\times T\\times F_{n}$ , which contains a mask of real values and a mask of imaginary values. All the outputs are concatenated along the frequency axis to derive a cIRM $\\hat{M}\\in\\mathbb{C}^{C\\times T\\times F}$"
+   },
+   {
+    "anchor": "p1.b2",
+    "text": "the numbers of frames and frequency bins, respectively. Let $f_{\\theta}$ denote a T-F neural network with a set of learnable parameters θ, the output of $f_{\\theta}$ can be linear spectrums, ideal binary masks (IBMs), ideal ratio mask (IRMs), or complex IRMs (cIRMs) [25]. We adopt the cIRMs, denoted as $\\hat{M}\\in\\mathbb{C}^{\\hat{C}\\times T\\times F}$ . In this work, the goal of $f_{\\theta}$ is to estimate the cIRMs: $\\hat{M} = f_{\\theta}(X)$ , so that both the magnitude and phase signals of the target source are attained."
+   }
+  ],
+  "note_in": {
+   "data": "a grid H^L of shape T × N × D, mixed along time and subbands",
+   "built": [
+    "The song is cut into 8-second stereo segments with a 4-second hop.",
+    "An STFT turns each segment into a complex spectrogram: channels × frames × bins.",
+    "The frequency axis is split into uneven subbands, narrow low and wide high.",
+    "Each subband gets its own RMSNorm and linear layer, mapping it to D features.",
+    "The band features are stacked into a frames × bands × features grid.",
+    "A time-Transformer with RoPE attends along the frames of each band.",
+    "A subband-Transformer attends across bands per frame; the two alternate for L blocks."
+   ]
+  },
+  "note_out": {
+   "data": "a complex ideal ratio mask of shape C × T × F",
+   "built": [
+    "The song is cut into 8-second stereo segments with a 4-second hop.",
+    "An STFT turns each segment into a complex spectrogram: channels × frames × bins.",
+    "The frequency axis is split into uneven subbands, narrow low and wide high.",
+    "Each subband gets its own RMSNorm and linear layer, mapping it to D features.",
+    "The band features are stacked into a frames × bands × features grid.",
+    "A time-Transformer with RoPE attends along the frames of each band.",
+    "A subband-Transformer attends across bands per frame; the two alternate for L blocks.",
+    "Each band's own MLP (RMSNorm, Tanh, GLU) outputs a real and imaginary mask; joined into one cIRM."
+   ]
+  }
  }
 ]

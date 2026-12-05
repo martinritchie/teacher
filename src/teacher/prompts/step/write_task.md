@@ -5,7 +5,9 @@ Done: {{ step.does }}
 Goes out: {{ step.output }}
 Why: {{ step.why or "not given" }}
 {% if step.key %}Terms to use: {{ step.key | join(", ") }}
-{% endif %}</step>
+{% endif %}{% if step.details is defined and step.details %}Details to say, in order:
+{% for d in step.details %}- {{ d }}
+{% endfor %}{% endif %}</step>
 
 <blocks>
 {% for b in blocks %}<block anchor="{{ b.anchor }}">

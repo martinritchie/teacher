@@ -30,7 +30,7 @@ SMALL_MODEL = "Qwen/Qwen3-0.6B"  # only its tokenizer is downloaded
 PHASES = {"# Introduction Writer": "introduction", "# Credits Reader": "credits", "# Contributions Writer": "contributions", "# Notes Writer": "notes", "# Method Planner": "outline", "# Component Detailer": "detail", "# Method Writer": "method", "# Concept Writer": "method", "# Intuition Writer": "intuition", "# Implementation Writer": "implementation", "# Big Picture Writer": "big picture", "# Section Tagger": "tag", "# Topic Finder": "topics", "# Topic Collator": "collate", "# Topic Filer": "file", "# Job Checker": "job", "# Concept Page Writer": "page", "# Pipeline Writer": "pipeline", "# Pipeline Walker": "walk", "# Listener": "reconstruct", "# Method Checker": "check", "# Section Splitter": "split", "# Fact Judge": "judge", "# Leaf Note Taker": "leaf notes", "# Notes Verifier": "notes check", "# Grounding Checker": "grounding", "# Parse Judge": "parse", "# Topic Judge": "about", "# Key Finder": "keys", "# Step Writer": "step writer", "# Yes No Judge": "yes no", "# Coverage Checker": "coverage"}  # fmt: skip
 
 
-PHASES |= {"# Inference Walker": "inference walk", "# Training Walker": "training walk", "# Data Walker": "data walk", "# Step Matcher": "step match", "# Step Refiner": "refine", "# Gap Checker": "gap", "# Gap Placer": "place", "# Loss Checker": "has loss", "# Loss Finder": "loss"}  # fmt: skip
+PHASES |= {"# Inference Walker": "inference walk", "# Training Walker": "training walk", "# Data Walker": "data walk", "# Step Matcher": "step match", "# Step Refiner": "refine", "# Gap Checker": "gap", "# Gap Placer": "place", "# Loss Checker": "has loss", "# Loss Finder": "loss", "# Detail Finder": "details", "# Reason Checker": "reason", "# First Step Checker": "first"}  # fmt: skip
 
 
 DIGITS = "zero one two three four five six seven eight nine".split()
@@ -266,7 +266,10 @@ MINERU_RESULT = {"pages": [
 # A step-writer reply that passes every code check: the problem first, no numbers, in the word budget.
 SEGMENT = (
     "Without this step the model would see raw samples it cannot compare. "
-    + "So the step turns what comes in into a plainer form and hands it on. " * 7
+    + " ".join(
+        f"So part {w} of the step turns what comes in into a plainer form and hands it on."
+        for w in "red blue green gold grey pink teal".split()
+    )  # fmt: skip
 )
 
 

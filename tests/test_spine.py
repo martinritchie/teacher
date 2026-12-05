@@ -52,7 +52,7 @@ def test_yes_with_a_fake_quote_is_overruled(llm):
 def test_writer_eval_prints_a_table(llm, tmp_path):
     out = cli("intrinsic", "writer", "--repeat", "1", "--out", tmp_path, "--server", "http://x")  # fmt: skip
     ok = {line.split("  ")[0]: line.split()[-1] for line in out.splitlines() if ")  " in line}  # fmt: skip
-    assert len(ok) == 12 and ok["built grew by one (code)"] == "PASS" and ok["input said (coverage)"] == "PASS"  # fmt: skip
+    assert len(ok) == 14 and ok["built grew by one (code)"] == "PASS" and ok["input said (coverage)"] == "PASS"  # fmt: skip
     assert (
         ok["no size lists (judge)"] == "FAIL"
     )  # the stub judge says yes to every question

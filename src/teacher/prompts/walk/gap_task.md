@@ -4,7 +4,11 @@
   output: {{ s.output }}
 {% endfor %}</steps>
 
-<paragraph>
+{% if before %}<before>
+[{{ before.anchor }}] {{ before.text }}
+</before>
+
+{% endif %}<paragraph>
 [{{ block.anchor }}] {{ block.text }}
 </paragraph>
 

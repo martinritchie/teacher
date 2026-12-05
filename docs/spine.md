@@ -14,10 +14,11 @@ parse (MinerU -> Sections of anchored Blocks)      paper.py     unchanged
   -> tag sections, drop evaluation                  wiki.py      wiki.build (only tags while WIKI_PARTS is off)
   -> steps(): inference walk -> gap check (one yes/no per uncited paragraph, then a placer)
               -> training walk (told the inference names) -> refine (one call per step: split into stages)
-              -> de-dupe -> ids                     walk.py
-  -> lookup(step) + keys(step) per step, parallel   lookup.py    one yes/no per own or candidate block   
+              -> de-dupe -> drop gap steps a training step cites -> ids   walk.py
+  -> lookup(step) + keys + details per step, parallel   lookup.py    one yes/no per own or candidate block
   -> write_step(step, blocks, note) in order        spine.py     running Note threaded through
-  -> missing(step, segment) (3 votes per item) -> one rewrite; keep the version with fewer misses
+  -> missing(step, segment, source) (3 votes per item, details included; plus is the opening reason in the source)
+     -> one rewrite; keep the version with fewer misses
   -> episode: opening chapters, a spoken step list built in code ("The big picture"), one chapter per step
 ```
 `teacher run --no-spine` (episode.SPINE = False) runs the old path: topic/collate/file/job/page/pipeline
@@ -34,6 +35,7 @@ class Step(BaseModel):            # also the shape of evals/gold/<paper>/walk.js
     why: str = ""                 # the problem this step solves, if the paper gives or implies one
     anchors: list[str]            # real anchors only; an unanchored step is kept and recorded as walk_problem
     key: list[str] = []           # filled by lookup.keys
+    details: list[str] = []       # filled by lookup.details: 3-6 operations a coder needs, in order, quote-checked
 
 def keep(sections, llm) -> list[Section]                      # tag, drop evaluation
 def walk(sections, llm, phase, tagged=False, after=()) -> list[Step]
@@ -43,6 +45,7 @@ def steps(sections, llm, tagged=False) -> list[Step]          # both phases, inf
 def index(sections) -> dict[str, Block]
 def lookup(step, sections, llm) -> list[Block]                # paper order; the own anchors judged about the step (the first if none)
 def keys(step, blocks, llm) -> list[str]                      # 1-3 terms copied from the blocks (code-checked)
+def details(step, blocks, llm) -> list[str]                   # <= 6 operations, each backed by a quote from the blocks
 def tokens(blocks) -> int
 
 # spine.py
@@ -51,15 +54,19 @@ class Segment(BaseModel): step: str; text: str; note: Note    # note after this 
 def write_step(step, blocks, note, llm, problems=(), draft=None) -> Segment   # with draft+problems: a rewrite
 
 # coverage.py
-def missing(step, text, llm, votes=3) -> list[str]            # problem sentences for the items not in text
+def missing(step, text, llm, votes=3, source="") -> list[str]  # problems: items not in text; an opening reason not in source
+def grounded(text, source, llm, votes=3) -> bool              # the opening's reason is given or implied by the source
 def structure_problems(steps, segments, blocks_by_step, source_text) -> list[str]   # code only
 ```
 
 ## Writing rules (step writer)
 
-- Start with the problem: why this step exists. Then the move that solves it.
+- Start with the problem: the step's own why; with none, what the next step needs from it. Never an invented reason.
+- Say each detail in order: a listener must be able to code the step. Words: 110 to 200, plus 35 per detail, at most 380.
+- A step that splits, stacks, reshapes or joins the data follows one tiny case through it.
 - At most two numbers in a segment, ideally inside a tiny worked example ("imagine four frames of audio").
-- Never read out lists of dimensions or hyperparameters; point to the paper ("the exact sizes are in the paper's implementation details"; never invent a table number).
+- Never read out lists of dimensions or hyperparameters; point to the paper once, and only if the blocks hold sizes (code cuts the rest).
+- No padding: a sentence that only says what something "ensures" or "helps" is sent back.
 - No hyperparameter recap at the end.
 - Short sentences, plain words: it must work by ear (no symbols or digits: `tts.unspoken` checks).
 
@@ -67,8 +74,8 @@ def structure_problems(steps, segments, blocks_by_step, source_text) -> list[str
 
 One command each, printing a short pass/fail table; details in `out/intrinsic/<eval>-<stamp>.md`. Gold is in
 `evals/gold/<paper>/` (user-checked; never edit it without the user): `structure.json` (the parse), `walk.json`,
-`lookup.json`, `writer.json`, `script.json`, `details.json` (the implementable details per gold step, a draft
-for the user to check; `teacher rebuild` reports depth from it). Gold steps may omit `phase` (it follows from the id prefix). Steps marked `"optional": true` count when matched but are not required.
+`lookup.json`, `writer.json`, `script.json`, `details.json` (the implementable details per gold step; `teacher rebuild`
+reports depth from it, and the writer eval checks each segment says >= 3/4 of them). Gold steps may omit `phase` (it follows from the id prefix). Steps marked `"optional": true` count when matched but are not required.
 Each eval module is `teacher/intrinsic/<eval>.py` with `run(gold: Path, llm, repeat: int) -> list[Row]`.
 
 ## Speed (2026-12-04)
