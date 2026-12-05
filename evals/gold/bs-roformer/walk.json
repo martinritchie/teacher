@@ -1,0 +1,250 @@
+{
+ "paper": "2309.02612",
+ "inference": [
+  {
+   "id": "i1",
+   "name": "enframe into segments",
+   "input": "the full-length stereo mixture waveform of a song (44.1 kHz)",
+   "does": "The song is cut into 8-second segments with a hop of 4 seconds, so neighbouring segments overlap by 4 seconds.",
+   "output": "a sequence of overlapping 8-second stereo waveform segments",
+   "why": "The model takes a fixed 8-second waveform segment as input and output.",
+   "anchors": [
+    "p3.b6"
+   ],
+   "key": [
+    "segments",
+    "overlap"
+   ],
+   "note": "Only stated under Implementation Details (Enframe & Deframe); the 8-second length comes from p2.b20."
+  },
+  {
+   "id": "i2",
+   "name": "short-time Fourier transform",
+   "input": "one 8-second stereo waveform segment x (C channels × L samples)",
+   "does": "A short-time Fourier transform with a Hann window of 2048 and a 10 ms hop turns each channel into a complex time-frequency representation.",
+   "output": "a complex spectrogram X of shape C × T × F (channels, frames, frequency bins)",
+   "why": "The system works in the frequency domain, and the complex spectrogram keeps both magnitude and phase.",
+   "anchors": [
+    "p0.b14",
+    "p2.b23"
+   ],
+   "key": [
+    "complex spectrogram",
+    "STFT"
+   ]
+  },
+  {
+   "id": "i3",
+   "name": "band split",
+   "input": "the complex spectrogram X (C × T × F)",
+   "does": "The frequency axis is cut into 62 uneven, non-overlapping subbands: narrow bands (2 bins) at low frequencies and ever wider bands higher up.",
+   "output": "N = 62 subband spectrograms X_n, each C × T × F_n, whose bins add up to F",
+   "why": "Different frequency bands carry different patterns for different instruments, so splitting by a prior band layout pushes the model to learn band-wise features.",
+   "anchors": [
+    "p1.b9",
+    "p2.b23"
+   ],
+   "key": [
+    "subbands",
+    "uneven widths"
+   ],
+   "note": "Debatable split: the paper treats split + per-band MLP as one 'band-split module'. Kept separate because the band layout is needed to implement it."
+  },
+  {
+   "id": "i4",
+   "name": "per-band RMSNorm and linear projection",
+   "input": "each subband X_n (C × T × F_n, real and imaginary parts)",
+   "does": "Each subband gets its own small MLP, an RMSNorm then a linear layer, that maps its C × F_n values per frame to a D-dimensional feature vector.",
+   "output": "one T × D feature sequence H_n^0 per subband",
+   "why": "Bands have different widths, so a separate projection per band brings them all to the same feature size D.",
+   "anchors": [
+    "p1.b10"
+   ],
+   "key": [
+    "RMSNorm",
+    "linear layer"
+   ],
+   "note": "The 'why' is implied by the shapes, not stated."
+  },
+  {
+   "id": "i5",
+   "name": "stack into a time × band grid",
+   "input": "N feature sequences H_n^0, each T × D",
+   "does": "The per-band sequences are stacked along a new subband axis.",
+   "output": "a grid H^0 of shape T × N × D: one D-vector per frame per subband",
+   "why": "The Transformer blocks need a single tensor with both a time axis and a band axis.",
+   "anchors": [
+    "p1.b10"
+   ],
+   "key": [
+    "stack",
+    "grid of frames and bands"
+   ]
+  },
+  {
+   "id": "i6",
+   "name": "time-Transformer",
+   "input": "the T × N × D grid",
+   "does": "Inside each block, a Transformer layer runs along the frames of every subband separately: RMSNorm, attention with rotary position embeddings (RoPE) on queries and keys, then a feedforward module, each with a residual addition.",
+   "output": "a grid of the same shape, now mixed along time within each band",
+   "why": "Each band's features need context from earlier and later frames of the same band.",
+   "anchors": [
+    "p1.b13",
+    "p1.b15"
+   ],
+   "key": [
+    "time-Transformer",
+    "attention along time",
+    "RoPE"
+   ]
+  },
+  {
+   "id": "i7",
+   "name": "subband-Transformer",
+   "input": "the time-mixed T × N × D grid",
+   "does": "The grid is rearranged so the same kind of Transformer layer runs across the subbands of every frame; the time and subband layers alternate for L blocks.",
+   "output": "a grid H^L of the same shape, mixed along both time and subbands",
+   "why": "Bands must share information so the model can relate, for example, a note's fundamental to its harmonics; RoPE keeps positions intact through the repeated switching between time and band attention.",
+   "anchors": [
+    "p1.b13",
+    "p2.b5"
+   ],
+   "key": [
+    "subband-Transformer",
+    "attention across bands",
+    "alternate"
+   ]
+  },
+  {
+   "id": "i8",
+   "name": "multi-band mask estimation",
+   "input": "the output grid H^L, one T × D sequence per subband",
+   "does": "Each subband gets its own MLP (RMSNorm, linear + Tanh, linear + GLU) that outputs a real and an imaginary mask for that band's bins; the band masks are concatenated along frequency.",
+   "output": "a complex ideal ratio mask (cIRM) M̂ of shape C × T × F",
+   "why": "A complex mask lets the model recover both the magnitude and the phase of the target source.",
+   "anchors": [
+    "p2.b9",
+    "p2.b10"
+   ],
+   "key": [
+    "mask estimation",
+    "GLU",
+    "complex ideal ratio mask"
+   ],
+   "note": "Concatenating band masks into the full cIRM is folded in here, not its own step."
+  },
+  {
+   "id": "i9",
+   "name": "complex mask multiplication",
+   "input": "the complex mask M̂ and the input complex spectrogram X",
+   "does": "The mask is multiplied element-wise with the mixture's complex spectrogram.",
+   "output": "the separated complex spectrogram Ŷ (C × T × F) of the target stem",
+   "why": "Masking the mixture keeps the target source's magnitude and phase and suppresses the rest.",
+   "anchors": [
+    "p1.b3"
+   ],
+   "key": [
+    "multiplied",
+    "complex spectrogram"
+   ]
+  },
+  {
+   "id": "i10",
+   "name": "inverse STFT",
+   "input": "the separated complex spectrogram Ŷ",
+   "does": "An inverse STFT turns the spectrogram back into a waveform.",
+   "output": "the separated 8-second stereo waveform segment ŷ",
+   "why": "",
+   "anchors": [
+    "p1.b3"
+   ],
+   "key": [
+    "inverse STFT"
+   ],
+   "note": "Mentioned in one clause only; settings (window, hop) not restated, presumably those of the forward STFT."
+  },
+  {
+   "id": "i11",
+   "name": "deframe segments",
+   "input": "the separated 8-second segments of the whole song",
+   "does": "The segments are joined back into one song, either by keeping only the middle 4 seconds of each and concatenating (truncate&concat), or by averaging where neighbouring segments overlap (overlap&average).",
+   "output": "the full-length separated stem waveform",
+   "why": "Overlapping segments must be merged; overlap&average gives smoother song-level quality.",
+   "anchors": [
+    "p3.b6"
+   ],
+   "key": [
+    "truncate",
+    "overlap",
+    "average"
+   ]
+  }
+ ],
+ "training": [
+  {
+   "id": "t1",
+   "name": "fill a dynamic pool of stem segments",
+   "input": "full-length training songs with their four separate stems",
+   "does": "8-second segments of all four stems are cropped at a random moment of a song and kept in an in-memory pool (e.g. 512 per stem) updated first-in-first-out; a stem segment must be louder than -50 dB.",
+   "output": "a pool of 8-second stem-level segments",
+   "why": "For training efficiency, and a pool larger than the batch gives more diverse batches.",
+   "anchors": [
+    "p2.b21"
+   ],
+   "key": [
+    "dynamic pool",
+    "first-in-first-out"
+   ]
+  },
+  {
+   "id": "t2",
+   "name": "random mixing with augmentation",
+   "input": "the pool of stem-level segments",
+   "does": "Each training example takes a random tuple of the four stems, possibly from different songs, gives each a random gain within ±3 dB, replaces each with silence with 10% chance, and adds them up into a mixture.",
+   "output": "a training pair: the mixture waveform and its target stem waveform",
+   "why": "",
+   "anchors": [
+    "p2.b20"
+   ],
+   "key": [
+    "random gain",
+    "silence",
+    "random mixing"
+   ],
+   "note": "The paper gives no reason for the augmentation; it notes the mixes are not musically aligned."
+  },
+  {
+   "id": "t3",
+   "name": "time-domain and multi-resolution STFT loss",
+   "input": "the separated waveform ŷ from the inference path (i2-i9) and the reference stem y",
+   "does": "The loss adds the mean absolute error between y and ŷ in the time domain to the mean absolute errors between their complex spectrograms at 5 STFT resolutions (windows 4096 to 256, hop 147).",
+   "output": "a scalar loss for one target stem (one model per stem)",
+   "why": "",
+   "anchors": [
+    "p1.b3",
+    "p1.b4"
+   ],
+   "key": [
+    "mean absolute error",
+    "multi-resolution"
+   ]
+  },
+  {
+   "id": "t4",
+   "name": "optimiser step with EMA weights",
+   "input": "the gradients of the loss",
+   "does": "AdamW updates the weights, and an exponential moving average (decay 0.999) of the weights is kept; training uses mixed precision with STFT and iSTFT in FP32.",
+   "output": "updated model weights and their EMA copy",
+   "why": "",
+   "anchors": [
+    "p3.b4"
+   ],
+   "key": [
+    "AdamW",
+    "exponential moving average"
+   ],
+   "note": "Most doubtful step: close to pure hyperparameters. The paper does not say the EMA weights are the ones used at inference.",
+   "optional": true
+  }
+ ]
+}

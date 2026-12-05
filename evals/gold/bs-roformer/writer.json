@@ -1,0 +1,165 @@
+[
+ {
+  "step": {
+   "id": "i2",
+   "name": "short-time Fourier transform",
+   "input": "one 8-second stereo waveform segment x (C channels × L samples)",
+   "does": "A short-time Fourier transform with a Hann window of 2048 and a 10 ms hop turns each channel into a complex time-frequency representation.",
+   "output": "a complex spectrogram X of shape C × T × F (channels, frames, frequency bins)",
+   "why": "The system works in the frequency domain, and the complex spectrogram keeps both magnitude and phase.",
+   "anchors": [
+    "p0.b14",
+    "p2.b23"
+   ],
+   "key": [
+    "complex spectrogram",
+    "STFT"
+   ]
+  },
+  "blocks": [
+   {
+    "anchor": "p0.b14",
+    "text": "Fig. 1 depicts the system. Let $x\\in\\mathbb{R}^{C\\times L}$ denote the audio waveform of the input mixture, where C and L are the numbers of channels and audio samples, respectively. Our frequency-domain MSS system uses the complex spectrogram as input, where x is transformed into a time-frequency (T-F) representation $X\\in\\mathbb{C}^{C\\times T\\times F}$ by a short-time Fourier transform (STFT), where T and F are the"
+   },
+   {
+    "anchor": "p2.b23",
+    "text": "Band-split Module. We apply a Hann window size of 2048 and a hop size of 10 ms for STFT to compute the complex spectrogram of 8-seconds long input. We use the following band-split scheme: 2 bins per band for frequencies under 1000 Hz, 4 bins per band between 1000 Hz and 2000 Hz, 12 bins per band between 2000 Hz and 4000 Hz, 24 bins per band between 4000 Hz and 8000 Hz, 48 bins per band between 8000 Hz and 16000 Hz, and the remaining bins beyond 16000 Hz equally divided into two bands. This results"
+   },
+   {
+    "anchor": "p1.b2",
+    "text": "the numbers of frames and frequency bins, respectively. Let $f_{\\theta}$ denote a T-F neural network with a set of learnable parameters θ, the output of $f_{\\theta}$ can be linear spectrums, ideal binary masks (IBMs), ideal ratio mask (IRMs), or complex IRMs (cIRMs) [25]. We adopt the cIRMs, denoted as $\\hat{M}\\in\\mathbb{C}^{\\hat{C}\\times T\\times F}$ . In this work, the goal of $f_{\\theta}$ is to estimate the cIRMs: $\\hat{M} = f_{\\theta}(X)$ , so that both the magnitude and phase signals of the target source are attained."
+   }
+  ],
+  "note_in": {
+   "data": "an 8-second stereo waveform segment of the mixture, C channels × L samples",
+   "built": [
+    "The song is cut into 8-second stereo segments with a 4-second hop."
+   ]
+  },
+  "note_out": {
+   "data": "a complex spectrogram X of shape C × T × F (channels × frames × frequency bins), real and imaginary parts",
+   "built": [
+    "The song is cut into 8-second stereo segments with a 4-second hop.",
+    "An STFT turns each segment into a complex spectrogram: channels × frames × bins."
+   ]
+  }
+ },
+ {
+  "step": {
+   "id": "i6",
+   "name": "time-Transformer",
+   "input": "the T × N × D grid",
+   "does": "Inside each block, a Transformer layer runs along the frames of every subband separately: RMSNorm, attention with rotary position embeddings (RoPE) on queries and keys, then a feedforward module, each with a residual addition.",
+   "output": "a grid of the same shape, now mixed along time within each band",
+   "why": "Each band's features need context from earlier and later frames of the same band.",
+   "anchors": [
+    "p1.b13",
+    "p1.b15"
+   ],
+   "key": [
+    "time-Transformer",
+    "attention along time",
+    "RoPE"
+   ]
+  },
+  "blocks": [
+   {
+    "anchor": "p1.b13",
+    "text": "Suppose there are L blocks in RoPE Transformer blocks, each block’s output is denoted as $H_{n}^{l}\\in\\mathbb{R}^{T\\times N\\times D}$ . The band-split output $H_{n}^{0}$ serves as the input for the 1-st Transformer block. Different from conventional Transformer encoder that applies self-attention to one-dimensional sequence (e.g., time), our Transformer structure is hierarchical, where interleaved Transformer layers are in turn applied to the time and frequency axes in a Transformer block. The former Transformer, called time-Transformer, models the innerband (local) temporal sequence, while the latter Transformer, called subband-Transformer, handles the inter-band (global) spectral sequence to ensure the information across bands is exchangeable. The process of a Transformer block is presented in Algorithm 1. For time-Transformer, all mini-batches (with a batch size of B) and subbands are stacked; for subband-Transformer, all mini-batches and frames are stacked. All Transformer layers use the same architecture. Fig. 2 depicts a Transformer layer, which consists of an attention module (with rotary position embedding) and a feedforward module."
+   },
+   {
+    "anchor": "p1.b17",
+    "text": "where Rot(·) is the RoPE encoder [23] shared throughout the entire Transformer blocks. The time-Transformer and subband-Transformer have their own RoPE encoders that apply rotation"
+   },
+   {
+    "anchor": "p1.b15",
+    "text": "In an attention module, we first rearrange the input to a shape as needed (see Algorithm 1), followed by a RMSNorm [27]. Then, we apply the query, key, and value layers to predict the query, key, and value [18]: $Q = H^{l}W_{q}, K = H^{l}W_{k}$ , and $V = H^{l}W_{v}$ , where Q. K , and V have the shapes of $D\\times Z,$ and Z is the latent dimension. Learnable matrices $W_{q}, W_{k}$ and $W_{v}$ have the shapes of $D\\times Z.$ The Q, K, and V are split into multiple heads. For positional encoding, we propose to use the rotary position embedding (RoPE) [23], which are applied as:"
+   }
+  ],
+  "note_in": {
+   "data": "a T × N × D grid: one D-dimensional feature vector per frame per subband",
+   "built": [
+    "The song is cut into 8-second stereo segments with a 4-second hop.",
+    "An STFT turns each segment into a complex spectrogram: channels × frames × bins.",
+    "Frequency bins are split into 62 uneven non-overlapping subbands, narrow at low frequencies.",
+    "Each subband has its own RMSNorm plus linear layer projecting it to D features.",
+    "Band features are stacked into a frames × subbands × D grid."
+   ]
+  },
+  "note_out": {
+   "data": "a grid of the same T × N × D shape, now mixed along time within each band",
+   "built": [
+    "The song is cut into 8-second stereo segments with a 4-second hop.",
+    "An STFT turns each segment into a complex spectrogram: channels × frames × bins.",
+    "Frequency bins are split into 62 uneven non-overlapping subbands, narrow at low frequencies.",
+    "Each subband has its own RMSNorm plus linear layer projecting it to D features.",
+    "Band features are stacked into a frames × subbands × D grid.",
+    "A time-Transformer layer attends along each band's frames, with RoPE on queries and keys."
+   ]
+  }
+ },
+ {
+  "step": {
+   "id": "t2",
+   "name": "random mixing with augmentation",
+   "input": "the pool of stem-level segments",
+   "does": "Each training example takes a random tuple of the four stems, possibly from different songs, gives each a random gain within ±3 dB, replaces each with silence with 10% chance, and adds them up into a mixture.",
+   "output": "a training pair: the mixture waveform and its target stem waveform",
+   "why": "",
+   "anchors": [
+    "p2.b20"
+   ],
+   "key": [
+    "random gain",
+    "silence",
+    "random mixing"
+   ],
+   "note": "The paper gives no reason for the augmentation; it notes the mixes are not musically aligned."
+  },
+  "blocks": [
+   {
+    "anchor": "p2.b20",
+    "text": "Our model takes a segment of 8-seconds waveform for input and output. For better training efficiency, we maintain a dynamic pool of 8-seconds stem-level segments in the memory. At each training step, the dataloader samples a batch of random 4-stem tuples from the pool. Each stem audio is processed with a random gain in a range of ±3 dB and has a chance of 10% to be replaced with a silence waveform. The four stems of a tuple, which can originate from different songs, are mixed by linear addition to generate a training example. This random-mixing strategy will produce examples that are not musically aligned."
+   },
+   {
+    "anchor": "p2.b21",
+    "text": "The dynamic pool has a size (e.g., 512 segments for each stem) larger than the batch size to facilitate wider diversity for a batch, and is updated in a first-in-first-out manner at each training step to remain its size. To add samples to the pool, we crop an 8-seconds segment of 4 stems at a random moment from a full-length song. A stem-level segment must satisfy a loudness level larger than -50 dB."
+   }
+  ],
+  "note_in": {
+   "data": "a pool of 8-second segments of single stems from random moments of training songs",
+   "built": [
+    "The song is cut into 8-second stereo segments with a 4-second hop.",
+    "An STFT turns each segment into a complex spectrogram: channels × frames × bins.",
+    "Frequency bins are split into 62 uneven non-overlapping subbands, narrow at low frequencies.",
+    "Each subband has its own RMSNorm plus linear layer projecting it to D features.",
+    "Band features are stacked into a frames × subbands × D grid.",
+    "A time-Transformer layer attends along each band's frames, with RoPE on queries and keys.",
+    "A subband-Transformer layer attends across bands; the two alternate for L blocks.",
+    "Per-band MLPs with GLU output real and imaginary masks, concatenated into a cIRM.",
+    "The complex mask multiplies the mixture spectrogram to give the target's spectrogram.",
+    "An inverse STFT turns the separated spectrogram back into a waveform.",
+    "Segments are rejoined by truncate&concat or overlap&average.",
+    "Training draws on a FIFO pool of random 8-second stem segments above -50 dB."
+   ]
+  },
+  "note_out": {
+   "data": "a training pair: a random mixture waveform of four augmented stems, and its target stem",
+   "built": [
+    "The song is cut into 8-second stereo segments with a 4-second hop.",
+    "An STFT turns each segment into a complex spectrogram: channels × frames × bins.",
+    "Frequency bins are split into 62 uneven non-overlapping subbands, narrow at low frequencies.",
+    "Each subband has its own RMSNorm plus linear layer projecting it to D features.",
+    "Band features are stacked into a frames × subbands × D grid.",
+    "A time-Transformer layer attends along each band's frames, with RoPE on queries and keys.",
+    "A subband-Transformer layer attends across bands; the two alternate for L blocks.",
+    "Per-band MLPs with GLU output real and imaginary masks, concatenated into a cIRM.",
+    "The complex mask multiplies the mixture spectrogram to give the target's spectrogram.",
+    "An inverse STFT turns the separated spectrogram back into a waveform.",
+    "Segments are rejoined by truncate&concat or overlap&average.",
+    "Training draws on a FIFO pool of random 8-second stem segments above -50 dB.",
+    "Examples mix four random stems with ±3 dB gain and 10% silence."
+   ]
+  }
+ }
+]

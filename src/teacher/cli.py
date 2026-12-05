@@ -10,6 +10,7 @@ from teacher.commands.batch import batch
 from teacher.commands.evaluate import evaluate
 from teacher.commands.feed import feed
 from teacher.commands.audio_check import audio_check
+from teacher.commands.intrinsic import intrinsic
 from teacher.commands.judge_bench import judge_bench
 from teacher.commands.outline import outline
 from teacher.commands.parse_eval import parse_eval
@@ -33,6 +34,7 @@ app.command(name="eval", rich_help_panel=SCRIPT)(evaluate)
 app.command(name="judge-bench", rich_help_panel=SCRIPT)(judge_bench)
 app.command(name="parse-eval", rich_help_panel=SCRIPT)(parse_eval)
 app.command(rich_help_panel=SCRIPT)(recall)
+app.command(rich_help_panel=SCRIPT)(intrinsic)
 app.command(rich_help_panel=VOICE)(tts)
 app.command(name="audio-check", rich_help_panel=VOICE)(audio_check)
 app.command(rich_help_panel=SERVER)(serve)
