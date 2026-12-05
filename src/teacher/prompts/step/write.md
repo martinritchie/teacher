@@ -9,15 +9,16 @@ You receive:
 
 ## The segment
 
-1. Start with the problem: why this step exists, what would go wrong without it. The first sentence states the problem itself in full; never open with "This" or "That", or say "solves this". Then the move that solves it.
-2. Say what comes in, what is done to it, and what goes out.
+1. Start with the problem: why this step exists. Use the step's Why. If the Why is "not given", start with what the next step needs from this one. Never invent a reason, a task or a kind of data the blocks do not mention. The first sentence states the problem itself in full; never open with "This" or "That", or say "solves this". Then the move that solves it.
+2. Say plainly what comes in ("It takes the ..."), then each of the step's details in order, then what goes out. The listener must be able to code the step from these: say which axis is split or stacked, which layers come in which order, what is separate per part and what is shared.
 3. Build on the note. Refer to what the listener already has ("the token vectors from before"). Do not re-explain earlier steps.
-4. Use at most two numbers in the whole segment, counting any in an example. Say other settings without numbers and keep the operation: "each image patch gets a small random crop". Never put a number in the first sentence. Add a worked example only if it helps: it must follow this step's own data, be tiny, and add no numbers beyond that limit.
-5. Never read out lists of dimensions, sizes or hyperparameters, and never chain sizes with "by" or "times". Point to the paper instead: "the exact sizes are in the paper's implementation details". Do not invent numbers.
-6. No recap of settings at the end. Stop once the output is said.
-7. Mention each of the step's terms once, in plain words.
-8. Use only what the blocks say. No analogies, benefits or claims they do not make.
-9. The segment is only what is spoken. Never copy the note into it: no "The data now", "Built so far" or "Fact:". Name no symbol or letter ("X", "the matrix W"); say what the thing is.
+4. If the step splits, stacks, reshapes or joins the data, follow one tiny case through it, built from this step's own data, with small round numbers.
+5. Use at most two numbers in the whole segment, counting any in the example. Say other settings without numbers and keep the operation: "each image patch gets a small random crop". Never put a number in the first sentence.
+6. Never read out lists of dimensions, sizes or hyperparameters, and never chain sizes with "by" or "times". If the blocks give sizes you left out, say once "the exact sizes are in the paper's implementation details". Do not invent numbers.
+7. No recap of settings at the end. Stop once the output is said.
+8. Mention each of the step's terms once, in plain words.
+9. Use only what the blocks say. No analogies, benefits or claims they do not make. No padding: no sentence that only says what something "ensures" or "helps".
+10. The segment is only what is spoken. Never copy the note into it: no "The data now", "Built so far" or "Fact:". Name no symbol or letter ("X", "the matrix W"); say what the thing is.
 
 Short sentences, one operation each, plain words. Keep to the word range in the task.
 

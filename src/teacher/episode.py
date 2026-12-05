@@ -20,7 +20,7 @@ from teacher.judge import _quoted
 from teacher.paper import Section
 from teacher import walk
 from teacher.coverage import missing, structure_problems
-from teacher.lookup import keys, lookup
+from teacher.lookup import details, keys, lookup
 from teacher.spine import Note, write_step
 from teacher import wiki as wikis
 from teacher.wiki import Wiki, build
@@ -211,7 +211,7 @@ def _spine(wiki: Wiki, llm: Model) -> list[tuple[str, str]]:
 
     def look(step):
         blocks = lookup(step, kept, llm)
-        step.key = keys(step, blocks, llm)
+        step.key, step.details = keys(step, blocks, llm), details(step, blocks, llm)
         return blocks
 
     found = parallel(look, steps)
@@ -220,9 +220,12 @@ def _spine(wiki: Wiki, llm: Model) -> list[tuple[str, str]]:
         segments.append(write_step(step, blocks, notes[-1], llm))
         notes.append(segments[-1].note)
     ks = range(len(steps))
-    misses = parallel(lambda k: missing(steps[k], segments[k].text, llm), ks)
+    told = ["\n\n".join(b.text for b in bs) for bs in found]
+    misses = parallel(
+        lambda k: missing(steps[k], segments[k].text, llm, source=told[k]), ks
+    )
     rewrites = parallel(lambda k: write_step(steps[k], found[k], notes[k], llm, problems=misses[k], draft=segments[k]) if misses[k] else segments[k], ks)  # fmt: skip
-    after = parallel(lambda k: missing(steps[k], rewrites[k].text, llm) if misses[k] else [], ks)  # fmt: skip
+    after = parallel(lambda k: missing(steps[k], rewrites[k].text, llm, source=told[k]) if misses[k] else [], ks)  # fmt: skip
     # the version with fewer misses is kept (a tie keeps the rewrite); its note is not passed on, since later steps are already written
     segments = [r if len(a) <= len(m) else g for g, r, m, a in zip(segments, rewrites, misses, after)]  # fmt: skip
     source = "\n\n".join(s.text() for s in wiki.sections)

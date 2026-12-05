@@ -6,10 +6,11 @@ from types import SimpleNamespace
 
 from pydantic import BaseModel
 
-from teacher.coverage import items, present
+from teacher.coverage import grounded, items, present
 from teacher.intrinsic import Row, load, spread
 from teacher.judge import _quoted
 from teacher.llm import agent, ask, parallel
+from teacher.lookup import details as find_details
 from teacher.paper import Block
 from teacher.tts import unspoken
 from teacher.spine import MAX_SEGMENT_NUMBERS, SPOKEN_NUMBER, Note, listed, numbers, sentences, write_step  # fmt: skip
@@ -42,9 +43,16 @@ def _step(d: dict):
         return SimpleNamespace(**d)
 
 
-def checks(case: dict, llm) -> tuple[str, dict[str, tuple[bool, str]]]:
+DEPTH = 0.75  # share of the step's gold details (details.json) a segment must say
+
+
+def checks(
+    case: dict, llm, details: list[str] = ()
+) -> tuple[str, dict[str, tuple[bool, str]]]:
     step, blocks = _step(case["step"]), [Block(b["anchor"], "text", b["text"]) for b in case["blocks"]]  # fmt: skip
     before, gold = Note(**case["note_in"]), Note(**case["note_out"])
+    if hasattr(step, "details"):  # as the pipeline does, before writing
+        step.details = find_details(step, blocks, llm)
     seg = write_step(step, blocks, before, llm)
     text, note, source = seg.text, seg.note, "\n\n".join(b.text for b in blocks)
     first = SPOKEN_NUMBER.search(text)
@@ -56,23 +64,25 @@ def checks(case: dict, llm) -> tuple[str, dict[str, tuple[bool, str]]]:
         **{f"{k} said (coverage)": present(item, text, llm, votes=3) for k, (item, _) in zip(["input", "transform", "output"], items(step))},
         "no symbols (code)": (not unspoken(text), " ".join(unspoken(text))),
         "no number in first sentence (code)": (not numbers(sentences(text)[0]), first.group() if first else ""),
-        "why before first number (judge)": ask_("Does this say why the step is needed, what problem it solves?", prefix) if prefix.strip() else (False, ""),
+        "why before first number (judge)": (present(f"Why the step is needed: {step.why}", prefix, llm, votes=3) if step.why else ask_("Does this open by saying why the step is needed: the problem it solves, or what a later step needs from it?", prefix)) if prefix.strip() else (False, ""),
         f"at most {MAX_SEGMENT_NUMBERS} numbers (code)": (len(numbers(text)) <= MAX_SEGMENT_NUMBERS, ", ".join(numbers(text))),
         "no size lists (code)": (not listed(text), " ".join(listed(text))),
         "no size lists (judge)": (lambda a: (not a[0], a[1]))(ask_("Does the text read out a list of sizes, dimensions or hyperparameters?")),
         "built grew by one (code)": (len(note.built) == len(before.built) + 1 and note.built[:-1] == before.built, note.built[-1]),
         "new fact true (judge)": ask_(f"Does the text support this summary of the step, in any wording (a summary may leave details out): {note.built[-1]}", source),
+        "reason grounded (judge)": (grounded(text, source, llm), " ".join(sentences(text)[:2])),
+        f"details said >= {DEPTH} (coverage)": (lambda d: (sum(d) >= DEPTH * len(d), f"{sum(d)}/{len(d)}"))(parallel(lambda i: present(f"A detail of how the step works: {i}", text, llm, votes=3)[0], details)) if details else (True, "no gold details"),
         "data matches gold (coverage)": present(f"What the data is now: {gold.data}", note.data, llm, votes=3),
     }  # fmt: skip
     return (
-        f"### {step.id} {step.name}\n\n{text}\n\nData: {note.data}\n\nBuilt: {note.built}",
+        f"### {step.id} {step.name}\n\nDetails found: {getattr(step, 'details', [])}\n\n{text}\n\nData: {note.data}\n\nBuilt: {note.built}",
         found,
     )
 
 
 def run(gold: Path, llm, repeat: int) -> list[Row]:
-    cases = load(gold, "writer")
-    done = parallel(lambda job: checks(cases[job[1]], llm), [(r, c) for r in range(repeat) for c in range(len(cases))])  # fmt: skip
+    cases, details = load(gold, "writer"), load(gold, "details", {})
+    done = parallel(lambda job: checks(cases[job[1]], llm, details.get(cases[job[1]]["step"]["id"], [])), [(r, c) for r in range(repeat) for c in range(len(cases))])  # fmt: skip
     segments = "\n\n".join(s for s, _ in done)
     rows = []
     for name in done[0][1]:

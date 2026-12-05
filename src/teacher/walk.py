@@ -38,6 +38,9 @@ class Step(BaseModel):
     why: str = ""
     anchors: list[str]
     key: list[str] = []
+    details: list[
+        str
+    ] = []  # filled by lookup.details: the operations a coder needs, in order
 
 
 class Drafted(BaseModel):  # a step as the walker writes it
@@ -142,17 +145,34 @@ def gaps(inference: list[Step], sections: list[Section], llm: Model) -> list[Ste
         return inference
     inference, cited = _ids(inference), {a for s in inference for a in s.anchors}
     known = {b.anchor for s in sections for b in s.blocks}
-    blocks = [b for s in sections for b in s.blocks if b.kind in ("text", "code") and b.anchor not in cited]  # fmt: skip
-    missing = [b for b, g in zip(blocks, parallel(lambda b: ask(agent("walk/gap", Gap, thinks=True), llm, Gap(inference=False, separate=False), steps=inference, block=b), blocks)) if g.inference and g.separate]  # fmt: skip
+    every = [b for s in sections for b in s.blocks]
+    before = {
+        b.anchor: a for a, b in zip([None, *every], every)
+    }  # the block before each: a paragraph may continue it
+    blocks = [b for b in every if b.kind in ("text", "code") and b.anchor not in cited]
+    missing = [b for b, g in zip(blocks, parallel(lambda b: ask(agent("walk/gap", Gap, thinks=True), llm, Gap(inference=False, separate=False), steps=inference, block=b, before=before[b.anchor]), blocks)) if g.inference and g.separate]  # fmt: skip
     wheres = ["before i1", *(f"after {s.id}" for s in inference)]
     item = create_model("Placed", __base__=Drafted, where=(Literal[tuple(wheres)], ...))  # type: ignore[valid-type]  # fmt: skip
     placed = create_model("Places", steps=(list[item], Field(json_schema_extra={"maxItems": 2})))  # type: ignore[valid-type]  # fmt: skip
-    found = parallel(lambda b: ask(agent("walk/place", placed, thinks=True), llm, placed(steps=[]), steps=inference, block=b).steps, missing)  # fmt: skip
-    slots = {w: [] for w in wheres}
+    found = parallel(lambda b: ask(agent("walk/place", placed, thinks=True), llm, placed(steps=[]), steps=inference, block=b, before=before[b.anchor]).steps, missing)  # fmt: skip
+    slots, source = {w: [] for w in wheres}, {}
     for b, fs in zip(missing, found):
         for f in fs:
-            slots[f.where] += _real([Drafted(**f.model_dump(exclude={"where"}))], known, "inference", [b.anchor])  # fmt: skip
-    return _unique(slots["before i1"] + [x for s in inference for x in [s, *slots[f"after {s.id}"]]])  # fmt: skip
+            new = _real(
+                [Drafted(**f.model_dump(exclude={"where"}))],
+                known,
+                "inference",
+                [b.anchor],
+            )
+            slots[f.where] += new
+            source |= {id(n): (before[b.anchor], b) for n in new}
+    added = [x for xs in slots.values() for x in xs]
+    raw = dict(zip(map(id, added), parallel(lambda s: ask(agent("walk/first", Answer, thinks=True), llm, Answer(answer=False), step=s, raw=inference[0].input, before=source[id(s)][0], block=source[id(s)][1]).answer, added)))  # fmt: skip
+    first = [
+        s for s in added if raw[id(s)]
+    ]  # acts on the raw input: goes first, wherever it was placed
+    record(**({"gap_not_first": [s.name for s in slots["before i1"] if not raw[id(s)]]} if any(not raw[id(s)] for s in slots["before i1"]) else {}))  # fmt: skip
+    return _unique(first + [x for s in inference for x in [s, *(a for a in slots[f"after {s.id}"] if not raw[id(a)])]])  # fmt: skip
 
 
 def loss(training: list[Step], sections: list[Section], llm: Model) -> list[Step]:
@@ -190,14 +210,29 @@ def steps(sections: list[Section], llm: Model, tagged: bool = False) -> list[Ste
     sections = sections if tagged else keep(sections, llm)
     if SPLIT:
         inference = walk(sections, llm, "inference", tagged=True)
-        inference = gaps(inference, sections, llm) if GAPS else inference
+        walked, inference = (
+            {id(s) for s in inference},
+            gaps(inference, sections, llm) if GAPS else inference,
+        )
         training = walk(sections, llm, "training", tagged=True, after=inference)
+        inference = untrained(inference, walked, training)
     else:
         walked = walk(sections, llm, "both", tagged=True)
         inference = [s for s in walked if s.phase == "inference"]
         inference, training = gaps(inference, sections, llm) if GAPS else inference, [s for s in walked if s.phase == "training"]  # fmt: skip
     walked = inference + (loss(training, sections, llm) if LOSS else training)
     return _ids(refine(walked, sections, llm) if REFINE else walked)
+
+
+def untrained(
+    inference: list[Step], walked: set[int], training: list[Step]
+) -> list[Step]:
+    """The inference steps without those the gap check added (not in `walked`) from a paragraph a training step
+    cites: what is done only to compute the loss is not on the inference path. Each one dropped is in the trace."""
+    cited = {a for s in training for a in s.anchors}
+    dropped = [s for s in inference if id(s) not in walked and set(s.anchors) & cited]
+    record(**({"gap_dropped": [s.name for s in dropped]} if dropped else {}))
+    return [s for s in inference if s not in dropped]
 
 
 def _ids(walked: list[Step]) -> list[Step]:

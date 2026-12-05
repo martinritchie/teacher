@@ -140,7 +140,7 @@ def _llm(monkeypatch):
     calls.details, calls.splits, calls.verdict, calls.started = [], {}, "stated", 0
     calls.gaps, calls.quote, calls.unsupported = [], None, []
     calls.settings, calls.components, calls.inside = {}, None, {}
-    calls.picks, calls.terms = [], []
+    calls.picks, calls.terms, calls.first = [], [], True
 
     def walked(
         prompt, names
@@ -199,9 +199,12 @@ def _llm(monkeypatch):
             "check": lambda: problems if isinstance(problems, str) else json.dumps({"problems": problems}),
             "about": lambda: json.dumps({"answer": re.findall(r'anchor="([^"]+)"', prompt)[0] in calls.picks}),
             "keys": lambda: json.dumps({"terms": calls.terms.pop(0) if calls.terms else re.findall(r"[A-Za-z]{6,}", block(prompt, "blocks"))[:1]}),
-            "step writer": lambda: json.dumps({"text": SEGMENT, "data": f"Data {spelled(k)}.", "fact": f"Step {spelled(k)} turns the input into features."}),
+            "step writer": lambda: json.dumps({"text": SEGMENT, "data": f"The data after step {spelled(k)}.", "fact": f"Step {spelled(k)} turns the input into features."}),
             "yes no": lambda: json.dumps({"answer": True, "quote": calls.quote if calls.quote is not None else block(prompt, "text").split("\n")[0]}),
             "rebuild": lambda: json.dumps({"inference": [{"name": "short-time Fourier transform", "does": "Turns the waveform into a spectrogram."}, {"name": "band split", "does": "Cuts the frequencies into bands."}], "training": [{"name": "the loss", "does": "Compares the output to the target."}]}),
+            "first": lambda: json.dumps({"answer": calls.first}),
+            "details": lambda: json.dumps({"details": []}),
+            "reason": lambda: json.dumps({"supported": True, "quote": ""}),
             "coverage": lambda: json.dumps({"present": calls.verdict != "missing", "quote": calls.quote if calls.quote is not None else block(prompt, "segment").split("\n")[0]}),
         }[phase]()  # fmt: skip
         return ModelResponse(parts=[TextPart(text)])

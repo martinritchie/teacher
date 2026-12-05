@@ -395,7 +395,7 @@ def test_with_spine_the_method_is_one_chapter_per_walk_step(llm, tts, tmp_path, 
     assert [t for t, _ in chapters(script)] == ["The paper", "Contributions", "Introduction", "The big picture", "Band split into two bands", "The mask", "The loss"]  # fmt: skip
     assert "Here is the path the data takes. First, band split into two bands. Finally, the mask. Training comes after that: the loss." in script  # fmt: skip
     writes = llm.of("step writer")
-    assert len(writes) == 3 and "Data one." in writes[1].prompt and not llm.of("outline") and not llm.of("big picture")  # fmt: skip
+    assert len(writes) == 3 and "The data now: The data after step one" in writes[1].prompt and not llm.of("outline") and not llm.of("big picture")  # fmt: skip
 
 
 def test_with_spine_a_segment_missing_an_item_is_rewritten_once(llm, tts, tmp_path, monkeypatch):  # fmt: skip

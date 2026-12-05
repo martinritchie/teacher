@@ -13,6 +13,7 @@ from teacher.paper import Block, Section
 from teacher.tts import unspoken
 
 MAX_LOOKUP_TOKENS = 2500  # the blocks handed to the step writer
+MAX_DETAILS = 6  # operations per step a segment must say
 MAX_FOLLOWERS = 2  # blocks a kept block may pull in after it
 FLOATS = {
     "image",
@@ -38,7 +39,21 @@ class Terms(BaseModel):
     )
 
 
+class Detail(BaseModel):
+    detail: str = Field(
+        description="One operation a coder needs, in plain words, with no symbols."
+    )
+    quote: str = Field(
+        description="The words of the blocks that say it, copied exactly."
+    )
+
+
+class Details(BaseModel):
+    details: list[Detail] = Field(max_length=MAX_DETAILS)
+
+
 _judge = agent("lookup/about", About)
+_details = agent("lookup/details", Details, thinks=True)
 _keys = agent("lookup/keys", Terms)
 
 
@@ -112,6 +127,22 @@ def _followers(sections: list[Section]) -> dict[str, list[str]]:
 def keys(step, blocks: list[Block], llm: Model) -> list[str]:
     """1-3 terms (or one number) a segment covering the step must mention, only those found in the blocks."""
     return found(terms(step, blocks, llm), blocks)
+
+
+def details(step, blocks: list[Block], llm: Model) -> list[str]:
+    """Up to MAX_DETAILS operations a coder needs to build the step, in order, each backed by a quote from the blocks.
+    A detail may hold sizes or symbols: the writer says it in words."""
+    text = "\n\n".join(b.text for b in blocks)
+    found = ask(_details, llm, Details(details=[]), step=step, blocks=blocks).details
+    return [d.detail for d in found if d.detail.strip() and _backed(d.quote, text)]
+
+
+def _backed(quote: str, text: str) -> bool:
+    """Whether every part of the quote (split at "..." or "[...]", anchors dropped) is in the text."""
+    from teacher.judge import _quoted
+
+    parts = re.split(r"\s*(?:\[\.\.\.\]|\.\.\.|…)\s*", re.sub(r"\[p\d+\.b\d+\]", "", quote))  # fmt: skip
+    return any(p.strip() for p in parts) and all(_quoted(p, text) for p in parts if len(p.split()) >= 2)  # fmt: skip
 
 
 def terms(step, blocks: list[Block], llm: Model) -> list[str]:

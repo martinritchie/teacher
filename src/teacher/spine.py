@@ -18,7 +18,11 @@ from teacher.tts import NUMBER, spell_numbers, unspoken
 if TYPE_CHECKING:
     from teacher.walk import Step
 
-MIN_WORDS, MAX_WORDS = 90, 220  # a segment's word budget
+MIN_WORDS, MAX_WORDS = (
+    110,
+    200,
+)  # a segment's word budget with no details; each detail adds WORDS_PER_DETAIL
+WORDS_PER_DETAIL, MOST_WORDS = 35, 380
 MAX_SEGMENT_NUMBERS = 2
 MAX_FACT_WORDS = 15
 SPOKEN_NUMBER = re.compile(
@@ -35,6 +39,8 @@ UNITS = {"ms": "milliseconds", "kHz": "kilohertz", "Hz": "hertz", "dB": "decibel
 NOTE_LEAK = re.compile(
     r"\s*\b(?:The data now|Built so far|Fact:).*$", re.S
 )  # the note copied into the text
+POINTER = re.compile(r"\b(?:exact|precise|specific) (?:sizes|values|settings|numbers|dimensions)\b|\bimplementation details\b", re.I)  # fmt: skip
+STOCK = re.compile(r"^(?:This|That|These|It)(?: step| process| approach)? (?:ensures|helps|allows|enables|makes sure|is important|is key)\b", re.I)  # fmt: skip
 VAGUE_START = re.compile(r"^\s*(?:This|That)\b|\bsolves this\b", re.I)
 FRAGMENT = re.compile(
     r"^(?:with|where|and|or|of|for|in|which|while|so|but|as|by|to)\b", re.I
@@ -67,32 +73,72 @@ def write_step(step: "Step", blocks: list[Block], note: Note, llm, problems: lis
     old = draft and Written(
         text=draft.text, data=draft.note.data, fact=draft.note.built[-1]
     )
-    out = ask_until(_writer, llm, lambda w: check(w, note.data), tries=3, fallback=Written(text=f"{step.does} It gives {step.output}.", data=step.output, fact=step.does), draft=old, problems=list(problems) if draft else [], clean=lambda w: w.model_copy(update={"text": tidy(w.text)}),
-                    step=step, blocks=blocks, note=note, min_words=MIN_WORDS, max_words=MAX_WORDS)  # fmt: skip
-    return Segment(step=step.id, text=capped(clean(out.text)), note=Note(data=_data(out.data, note.data, step), built=[*note.built, short(out.fact)]))  # fmt: skip
+    low, high = budget(step)
+    out = ask_until(_writer, llm, lambda w: check(w, note.data, low, high), tries=3, fallback=Written(text=f"{step.does} It gives {step.output}.", data=step.output, fact=step.does), draft=old, problems=list(problems) if draft else [], clean=lambda w: w.model_copy(update={"text": tidy(w.text)}),
+                    step=step, blocks=blocks, note=note, min_words=low, max_words=high)  # fmt: skip
+    return Segment(step=step.id, text=pointed(capped(clean(out.text)), blocks), note=Note(data=_data(out.data, note.data, step), built=[*note.built, short(out.fact)]))  # fmt: skip
+
+
+def budget(step: "Step") -> tuple[int, int]:
+    """The segment's word range: more words for a step with more operations to say."""
+    return MIN_WORDS, min(
+        MOST_WORDS, MAX_WORDS + WORDS_PER_DETAIL * len(getattr(step, "details", []))
+    )
+
+
+def pointed(text: str, blocks: list[Block]) -> str:
+    """The text with "the exact sizes are in the paper" said at most once, and only if the blocks hold sizes (three
+    or more numbers); each sentence cut is in the trace."""
+    sizes, kept = (
+        len(re.findall(r"\d+(?:\.\d+)?", " ".join(b.text for b in blocks))) >= 3,
+        [],
+    )
+    for s in sentences(text):
+        ok = not POINTER.search(s) or (
+            sizes and not any(POINTER.search(k) for k in kept)
+        )
+        kept += [s] if ok else []
+        record(**({} if ok else {"pointer_cut": s}))  # fmt: skip
+    return " ".join(kept)
 
 
 def _data(data: str, before: str, step: "Step") -> str:
-    """The note's new `data`, in spoken words; the step's own output when the writer kept the old data or only
-    symbols are left."""
-    stale = (
-        not data.strip()
-        or unspoken(data)
-        or data.strip().lower() == before.strip().lower()
+    """The note's new `data`, in spoken words: the writer's, else the step's output, each cut before its first
+    symbol and any dangling words ("of shape"); the step's name if neither leaves three words."""
+    fresh = data if data.strip().lower() != before.strip().lower() else ""
+    cut = [_unsymbolled(t) for t in (fresh, step.output)]
+    return spell_numbers(
+        next((c for c in cut if len(c.split()) >= 2), f"the output of {step.name}")
     )
-    plain = (
-        re.sub(r"\s+", " ", re.sub(LETTER + r"|[×*^_=]", "", step.output))
-        .replace("( ", "(")
-        .strip()
+
+
+DANGLING = re.compile(r"(?:\s+(?:of shape|with shape|of size|shaped|of|with|each|whose|where|and|by|to|in|as|a|an|the|is|are))+$|[\s,;:(]+$", re.I)  # fmt: skip
+
+
+def _unsymbolled(text: str) -> str:
+    """The text with its symbols (lone letters, shapes, math, digits) taken out and the words around them kept;
+    empty brackets and dangling words ("of shape") dropped, and any clause after the first that held a symbol."""
+    symbol = rf"\$[^$]*\$|\S*[×*^_=\\]\S*|{LETTER}|\d+(?:\.\d+)?"
+    clauses = re.split(r",\s*(?![^()]*\))", text)
+    text = ", ".join(clauses[:1] + [c for c in clauses[1:] if not re.search(symbol, c)])
+    text = re.sub(rf"\$[^$]*\$|\S*[×*^_=\\]\S*|{LETTER}|\d+(?:\.\d+)?", " ", text)
+    text = re.sub(
+        r"\(\s*[,;]?\s*\)|\s+(?=[,;:)])|(?<=\()\s+", "", re.sub(r"\s+", " ", text)
     )
-    return clean(step.output) or spell_numbers(plain) if stale else spell_numbers(data)
+    text = re.sub(r"\b(?:of shape|with shape|of size)\s*(?=[,;(]|$)", "", text).strip()
+    while (shorter := DANGLING.sub("", text)) != text:
+        text = shorter.strip()
+    return text.rstrip(".").strip()
 
 
 def tidy(text: str) -> str:
-    """What code fixes on every try: the note copied into the text, and sentences with an invented analogy or a filler
-    claim, are cut; units and numbers are spelled."""
+    """What code fixes on every try: the note copied into the text, sentences with an invented analogy or a filler
+    claim, and repeated sentences are cut; units and numbers are spelled."""
     text = NOTE_LEAK.sub("", text)
-    text = " ".join(s for s in sentences(text) if not NOT_EXAMPLE.search(s) and not FILLER.search(s))  # fmt: skip
+    kept = [
+        s for s in sentences(text) if not NOT_EXAMPLE.search(s) and not FILLER.search(s)
+    ]
+    text = " ".join(dict.fromkeys(kept))  # a sentence said twice is said once
     return spell_numbers(re.sub(rf"\b({'|'.join(UNITS)})\b", lambda m: UNITS[m.group()], text))  # fmt: skip
 
 
@@ -154,7 +200,9 @@ def listed(text: str) -> list[str]:
     return [s for s in sentences(text) if len(numbers(s)) >= 3 or SIZE_CHAIN.search(s)]
 
 
-def check(w: Written, data: str = "") -> list[str]:
+def check(
+    w: Written, data: str = "", low: int = MIN_WORDS, high: int = MAX_WORDS
+) -> list[str]:
     """What code finds wrong with a draft: symbols, numbers, size lists, the first sentence, length, data, fact."""
     found, n, words = numbers(w.text), len(w.text.split()), len(w.fact.split())
     symbols = list(dict.fromkeys(m.group() for m in re.finditer(rf"\S*{LETTER}\S*", w.text))) + [u for u in unspoken(w.text) if "shapes" not in u]  # fmt: skip
@@ -165,5 +213,6 @@ def check(w: Written, data: str = "") -> list[str]:
         [f"Do not read out sizes; say the exact sizes are in the paper: {' '.join(listed(w.text))[:300]}"] if listed(w.text) else []) + (
         ["Start with the problem this step solves, with no number in the first sentence."] if numbers(sentences(w.text)[0]) else []) + (
         ["Make the first sentence state the problem itself, not start with 'This' or 'That' or say 'solves this'."] if VAGUE_START.search(sentences(w.text)[0]) else []) + (
-        [f"Write {MIN_WORDS} to {MAX_WORDS} words; this has {n}."] if not MIN_WORDS <= n <= MAX_WORDS else []) + (
+        [f"Write {low} to {high} words; this has {n}."] if not low <= n <= high else []) + (
+        [f"Cut or replace with an operation each sentence that only says what something ensures or helps: {' '.join(s for s in sentences(w.text) if STOCK.search(s))[:300]}"] if any(STOCK.search(s) for s in sentences(w.text)) else []) + (
         [f"Make the fact at most {MAX_FACT_WORDS} words; it has {words}."] if words > MAX_FACT_WORDS else [])  # fmt: skip
