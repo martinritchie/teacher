@@ -42,6 +42,7 @@ from teacher.testing import (
     SHORT_MARKDOWN,
     PDF,
     PHASES,
+    SEGMENT,
     Calls,
     block,
     component,
@@ -120,6 +121,10 @@ def _unit(monkeypatch):
         return CHUNKERIFY(lambda text: len(text.split()), max_tokens)
 
     monkeypatch.setattr(episode.semchunk, "chunkerify", chunkerify)
+    for module, flag in ((episode, "SPINE"), (episode.wikis, "WIKI_PARTS")):
+        monkeypatch.setattr(
+            module, flag, getattr(module, flag)
+        )  # `teacher run` sets them; undone after each test
     return tokenizers
 
 
@@ -135,6 +140,13 @@ def _llm(monkeypatch):
     calls.details, calls.splits, calls.verdict, calls.started = [], {}, "stated", 0
     calls.gaps, calls.quote, calls.unsupported = [], None, []
     calls.settings, calls.components, calls.inside = {}, None, {}
+    calls.picks, calls.terms = [], []
+
+    def walked(
+        prompt, names
+    ):  # walk steps on the prompt's first anchors, the first also citing one not in it
+        anchors = re.findall(r"^\[(p\d+\.b\d+)\]", block(prompt, "sources"), re.M)
+        return [{"name": n, "input": "x", "does": f"Does {n}.", "output": "y", "anchors": [anchors[k]] + ["p99.b99"] * (k == 0)} for k, n in enumerate(names)]  # fmt: skip
 
     def reply(messages, info: AgentInfo, model: str):
         if calls.error:
@@ -169,6 +181,15 @@ def _llm(monkeypatch):
             "file": lambda: json.dumps({"part": re.findall(r"(?m)^- (.+?)(?: \(a piece of .+?\))?: ", prompt)[0]}),
             "job": lambda: json.dumps({"job": False}),
             "walk": lambda: json.dumps({"steps": [{"name": "the transform in", "does": "Turns the input into features.", "anchor": "p0.b0"}]}),
+            "inference walk": lambda: json.dumps({"steps": walked(prompt, ["the transform in", "the mask", "the transform in"])}),
+            "training walk": lambda: json.dumps({"steps": walked(prompt, ["The_Transform-ins", "the loss"])}),
+            "data walk": lambda: json.dumps({"steps": [s | {"phase": p} for s, p in zip(walked(prompt, ["the transform in", "the loss"]), ["inference", "training"])]}),
+            "step match": lambda: json.dumps({"step": re.findall(r"(?m)^- ([it]\d+): ", prompt)[0]}),
+            "refine": lambda: json.dumps({"steps": [{"name": f"the mask {n}", "input": "x", "does": f"Does {n}.", "output": "y", "anchors": [a]} for n, a in (("estimate", "p99.b99"), ("multiply", re.findall(r"\[(p\d+\.b\d+)\]", prompt)[-1]))] if block(prompt, "step").startswith("the mask\n") else []}),
+            "gap": lambda: json.dumps({"operation": "Cuts.", "inference": True, "separate": True}),
+            "place": lambda: json.dumps({"steps": [{"name": "the chunking", "input": "x", "does": "Cuts.", "output": "y", "anchors": re.findall(r"\[(p\d+\.b\d+)\]", block(prompt, "paragraph")), "where": "before i1"}]}),
+            "has loss": lambda: json.dumps({"answer": "loss" in block(prompt, "steps")}),
+            "loss": lambda: json.dumps({"steps": walked(prompt, ["the objective"])}),
             "page": lambda: json.dumps({"what": f"What {k}.", "why": "", "why_quote": "", "intuition": "Picture.", "inputs": "x", "outputs": "y", "hands_to": [], "steps": [f"Page step {k}.", "Then hand it on."], "terms": [{"name": "the code", "meaning": "A vector."}], "numbers": [], "sources": []}),
             "pipeline": lambda: json.dumps({"order": list(reversed(re.findall(r'<part name="([^"]+)">', prompt))), "links": [], "result": ""}),
             "intuition": lambda: f"Intuition {spelled(k)}.",
@@ -176,6 +197,12 @@ def _llm(monkeypatch):
             "method": lambda: calls.parts.pop(0) if calls.parts else f"Part {spelled(k)}.",
             "reconstruct": lambda: json.dumps({"pseudocode": f"Code {k}."}),
             "check": lambda: problems if isinstance(problems, str) else json.dumps({"problems": problems}),
+            "about": lambda: json.dumps({"answer": re.findall(r'anchor="([^"]+)"', prompt)[0] in calls.picks}),
+            "keys": lambda: json.dumps({"terms": calls.terms.pop(0) if calls.terms else re.findall(r"[A-Za-z]{6,}", block(prompt, "blocks"))[:1]}),
+            "step writer": lambda: json.dumps({"text": SEGMENT, "data": f"Data {spelled(k)}.", "fact": f"Step {spelled(k)} turns the input into features."}),
+            "yes no": lambda: json.dumps({"answer": True, "quote": calls.quote if calls.quote is not None else block(prompt, "text").split("\n")[0]}),
+            "rebuild": lambda: json.dumps({"inference": [{"name": "short-time Fourier transform", "does": "Turns the waveform into a spectrogram."}, {"name": "band split", "does": "Cuts the frequencies into bands."}], "training": [{"name": "the loss", "does": "Compares the output to the target."}]}),
+            "coverage": lambda: json.dumps({"present": calls.verdict != "missing", "quote": calls.quote if calls.quote is not None else block(prompt, "segment").split("\n")[0]}),
         }[phase]()  # fmt: skip
         return ModelResponse(parts=[TextPart(text)])
 

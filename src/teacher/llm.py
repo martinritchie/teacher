@@ -106,14 +106,18 @@ def ask_until(
     check: Callable,
     tries: int = 2,
     clean: Callable = lambda output: output,
+    fallback=None,
     **values: Any,
 ) -> Any:
     """Ask, and while `check(output)` finds problems and tries are left, ask again with the last output
     as `draft` and the problems as `problems`. The last try is not checked. `clean` is applied to every
-    output first, for fixes code can make without a model."""
-    output, problems = None, []
+    output first, for fixes code can make without a model. A `draft` and `problems` passed in make the first
+    try a rewrite. A `fallback` is passed to each `ask`."""
+    output, problems = values.pop("draft", None), list(values.pop("problems", []))
     for attempt in range(tries):
-        output = clean(ask(agent, llm, draft=output, problems=problems, **values))
+        output = clean(
+            ask(agent, llm, fallback, draft=output, problems=problems, **values)
+        )
         if attempt == tries - 1 or not (problems := check(output)):
             return output
 

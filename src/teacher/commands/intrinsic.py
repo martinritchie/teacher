@@ -35,5 +35,5 @@ def intrinsic(
         )
     table = [f"{'check':40} {'value':16} {'target':10} ok", *(f"{r.check[:40]:40} {r.value:16} {r.target:10} {'PASS' if r.ok else 'FAIL'}" for r in rows)]  # fmt: skip
     table.append(f"{name}: {'PASS' if all(r.ok for r in rows) else 'FAIL'}, {repeat} runs, {time.monotonic() - began:.0f}s")  # fmt: skip
-    stem.with_suffix(".md").write_text("\n\n".join(["```", *table, "```", *(f"## {r.check}\n\n{r.details}" for r in rows if r.details)]) + "\n")  # fmt: skip
+    stem.with_suffix(".md").write_text("\n".join(["```", *table, "```", *(f"\n## {r.check}\n\n{r.details}" for r in rows if r.details)]) + "\n")  # fmt: skip
     typer.echo("\n".join(table) + f"\n\nDetails in {stem}.md")

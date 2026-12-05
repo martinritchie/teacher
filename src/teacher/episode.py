@@ -18,8 +18,13 @@ from pydantic_ai.models import Model
 
 from teacher.judge import _quoted
 from teacher.paper import Section
+from teacher import walk
+from teacher.coverage import missing, structure_problems
+from teacher.lookup import keys, lookup
+from teacher.spine import Note, write_step
+from teacher import wiki as wikis
 from teacher.wiki import Wiki, build
-from teacher.llm import agent, ask, ask_until, parallel
+from teacher.llm import agent, ask, ask_until, parallel, record
 from teacher.part import (
     MAX_PART_WORDS,
     MAX_SOURCE_CHARS,
@@ -36,6 +41,7 @@ from teacher.tts import spell_numbers, unspoken
 MAX_SECTION_CHARS = 12000  # about 3k tokens of abstract, introduction or conclusion
 COPIED_WORDS = 8  # a run of this many words taken from the abstract is a quotation, not a paraphrase
 MAX_NAMED = 10  # authors named per institution; the rest are counted
+SPINE = True  # with sections: the method is the data walk, one chapter per step (docs/spine.md); off: the old path
 SPOKEN = "Plain spoken English: no symbols, LaTeX or markup; numbers and acronyms as they are said."
 
 
@@ -162,11 +168,17 @@ def write_episode(
         return parallel(lambda c: ask(_section_notes, llm, chunk=c), chunks)
 
     def the_wiki() -> Wiki | None:
+        wikis.WIKI_PARTS = (
+            not SPINE
+        )  # one switch: the old wiki parts only without the spine
         return build(sections, llm) if sections else None
 
     chapters, notes, wiki = parallel(
         lambda job: job(), [opening, lambda: [] if sections else all_notes(), the_wiki]
     )
+    if wiki and SPINE and (spine := _spine(wiki, llm)):
+        chapters += spine
+        return "\n\n".join(f"## {title}\n\n{text}" for title, text in chapters if text)
     heard = "\n\n".join(text for _, text in chapters)
     if wiki and wiki.parts:
         method, sources = _from_wiki(wiki)
@@ -184,6 +196,53 @@ def write_episode(
     chapters.append(("The big picture", big_picture))
     chapters += [(c.name[:1].upper() + c.name[1:], p) for c, p in zip(method.components, parts)]  # fmt: skip
     return "\n\n".join(f"## {title}\n\n{text}" for title, text in chapters if text)
+
+
+def _spine(wiki: Wiki, llm: Model) -> list[tuple[str, str]]:
+    """The spoken path of the data (code), then one chapter per walk step, written in order from its looked-up
+    blocks and the running note; a segment the coverage check finds items missing from is rewritten once."""
+    kept = [
+        s for s, t in zip(wiki.sections, wiki.tags) if t.kind != "evaluation"
+    ]  # tagged once, by wiki.build
+    steps = walk.steps(kept, llm, tagged=True)
+    if not steps:
+        record(spine_problem="The walk found no steps: the old path is used.")
+        return []
+
+    def look(step):
+        blocks = lookup(step, kept, llm)
+        step.key = keys(step, blocks, llm)
+        return blocks
+
+    found = parallel(look, steps)
+    notes, segments = [Note(data=steps[0].input, built=[])], []
+    for step, blocks in zip(steps, found):
+        segments.append(write_step(step, blocks, notes[-1], llm))
+        notes.append(segments[-1].note)
+    ks = range(len(steps))
+    misses = parallel(lambda k: missing(steps[k], segments[k].text, llm), ks)
+    rewrites = parallel(lambda k: write_step(steps[k], found[k], notes[k], llm, problems=misses[k], draft=segments[k]) if misses[k] else segments[k], ks)  # fmt: skip
+    after = parallel(lambda k: missing(steps[k], rewrites[k].text, llm) if misses[k] else [], ks)  # fmt: skip
+    # the version with fewer misses is kept (a tie keeps the rewrite); its note is not passed on, since later steps are already written
+    segments = [r if len(a) <= len(m) else g for g, r, m, a in zip(segments, rewrites, misses, after)]  # fmt: skip
+    source = "\n\n".join(s.text() for s in wiki.sections)
+    record(spine_structure=structure_problems(steps, segments, {s.id: b for s, b in zip(steps, found)}, source),
+           coverage_before=dict(zip([s.id for s in steps], misses)), coverage_after=dict(zip([s.id for s in steps], after)),
+           coverage_counts={s.id: [len(m), len(a)] for s, m, a in zip(steps, misses, after) if m})  # fmt: skip
+    return [("The big picture", _path(steps))] + [(_said(s.name)[:1].upper() + _said(s.name)[1:], g.text) for s, g in zip(steps, segments)]  # fmt: skip
+
+
+def _path(steps: list[walk.Step]) -> str:
+    """The inference steps in order, then the training steps, as a few spoken sentences."""
+    names = [_said(s.name) for s in steps if s.phase == "inference"]
+    training = [_said(s.name) for s in steps if s.phase == "training"]
+    said = [f"First, {names[0]}."] * bool(names) + [f"Then, {n}." for n in names[1:-1]] + [f"Finally, {names[-1]}."] * (len(names) > 1)  # fmt: skip
+    return " ".join(["Here is the path the data takes.", *said] + [f"Training comes after that: {_listed(training)}."] * bool(training))  # fmt: skip
+
+
+def _said(name: str) -> str:
+    """A step name as it can be spoken: numbers in words, words with a symbol left out."""
+    return " ".join(w for w in spell_numbers(re.sub(r"[_-]", " ", name)).split() if not unspoken(w)) or "the next step"  # fmt: skip
 
 
 def _introduce(abstract: str, heard: str, llm: Model) -> str:

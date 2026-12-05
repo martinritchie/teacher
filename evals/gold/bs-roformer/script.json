@@ -1,0 +1,269 @@
+[
+ {
+  "step": "i1",
+  "text": "A whole song is too long to feed the model in one go, and the model only ever takes a fixed stretch of audio. So the first move is to chop the song up. What goes in is the full stereo recording of a song, both channels, from start to finish. We cut it into segments of eight seconds. They are not laid end to end, though. Each new segment starts four seconds after the previous one begins, so neighbours overlap by half their length. Every moment of the song therefore sits inside a pair of segments, which will matter when we stitch the results back together at the very end. What comes out is a row of overlapping stereo segments, and from here on the model handles one segment at a time.",
+  "keys": {
+   "segments": [
+    "segment",
+    "chop",
+    "fixed stretch",
+    "end to end"
+   ],
+   "overlap": [
+    "overlap",
+    "four seconds after",
+    "pair of segments",
+    "end to end"
+   ]
+  }
+ },
+ {
+  "step": "i2",
+  "text": "A raw waveform is just a long run of air pressure values, and it hides which notes are sounding when. So the model works in the frequency domain instead. What goes in is one stereo segment of the song, each channel a run of audio samples. We run a short-time Fourier transform, the S T F T, over each channel. It slides a short window along the audio and, for every frame, measures how much of each frequency is present. The result is a complex spectrogram. For each channel, it is a grid of frames by frequency bins. Each cell is a complex number, so it keeps both the strength of a frequency and its phase. The phase is needed later, to turn the result back into sound. The window and hop sizes are in the paper.",
+  "keys": {
+   "complex spectrogram": [
+    "complex spectrogram",
+    "complex number",
+    "phase"
+   ],
+   "STFT": [
+    "Fourier",
+    "S T F T",
+    "slides a short window",
+    "window and hop",
+    "frames by frequency bins"
+   ]
+  }
+ },
+ {
+  "step": "i3",
+  "text": "Different instruments live in different parts of the frequency range, and a model that treats every frequency bin the same has to discover that on its own. So the next step builds that knowledge in. What goes in is the complex spectrogram from the previous step. We cut its frequency axis into subbands, pieces that do not overlap. The widths are uneven: down in the low frequencies, where notes sit close together, each band is only two bins wide, and the bands grow wider and wider as you go up. In total there are sixty-two bands, and together they cover every bin exactly once. What comes out is a set of subband spectrograms, each holding all the channels and frames but only its own range of frequencies.",
+  "keys": {
+   "subbands": [
+    "subband",
+    "bands",
+    "pieces"
+   ],
+   "uneven widths": [
+    "uneven",
+    "grow wider",
+    "two bins wide"
+   ]
+  }
+ },
+ {
+  "step": "i4",
+  "text": "The subbands have different widths, so they hold different numbers of values, and the rest of the model needs them all the same size. The fix is a small network for each band. What goes in is one subband, with its real and imaginary parts laid side by side. For every frame, the band's own little network first applies an R M S norm, which rescales the values by their root mean square to keep them in a steady range. Then a linear layer maps those values to a feature vector of a fixed size, the same size for every band. Each band has its own weights. What comes out is, for each subband, a sequence of feature vectors, one per frame, all of the same length. The feature size is in the paper.",
+  "keys": {
+   "RMSNorm": [
+    "R M S norm",
+    "root mean square"
+   ],
+   "linear layer": [
+    "linear layer",
+    "maps those values"
+   ]
+  }
+ },
+ {
+  "step": "i5",
+  "text": "We now have one sequence of feature vectors per band, but they are separate pieces, and the next stage wants a single block of data that it can read along time or along bands. So we put them together. What goes in is the set of per-band feature sequences, all the same length and the same width. We stack them along a new axis, the band axis. What comes out is a grid: one direction runs over frames in time, the other runs over bands, and every cell of the grid holds one feature vector. Take a tiny case with four frames and three bands: every pairing of a frame and a band gets its own vector. This grid is what the Transformer blocks will work on, and its shape stays the same through all of them.",
+  "keys": {
+   "stack": [
+    "stack",
+    "put them together",
+    "single block"
+   ],
+   "grid of frames and bands": [
+    "grid",
+    "four frames and three bands",
+    "single block",
+    "band axis"
+   ]
+  }
+ },
+ {
+  "step": "i6",
+  "text": "Each cell of the grid knows only its own frame, but a sound unfolds over time, so every band needs context from earlier and later frames of that same band. That is the job of the time-Transformer. What goes in is the grid of frames and bands. For each band on its own, we take its row of frames and run a Transformer layer along it. The layer first normalises with an R M S norm. Then attention lets every frame look at every other frame in the band. To know the order of the frames, the queries and keys are rotated by an angle set by their position: these are rotary position embeddings, or RoPE. A feedforward module follows, and each part adds its own input back in. What comes out is a grid of the same shape, now mixed along time within each band.",
+  "keys": {
+   "time-Transformer": [
+    "time-Transformer",
+    "row of frames",
+    "every other frame",
+    "mixed along time"
+   ],
+   "attention along time": [
+    "attention",
+    "every other frame",
+    "row of frames",
+    "mixed along time",
+    "queries and keys"
+   ],
+   "RoPE": [
+    "RoPE",
+    "rotated",
+    "rotary"
+   ]
+  }
+ },
+ {
+  "step": "i7",
+  "text": "Mixing along time keeps each band in its own lane, yet a note's pitch in a low band is tied to its harmonics in higher bands. So the bands must also share information. What goes in is the grid that has just been mixed along time. We rearrange it so that, for each frame, we hold the row of bands, and run the same kind of Transformer layer across them: the subband-Transformer. Here attention lets every band look at every other band within one moment. The two kinds of layer then take turns: time, then bands, then time again, block after block, twelve blocks in the full model. Rotary position embeddings help here, since they keep positions intact through all that switching. What comes out is a grid of the same shape, mixed along both time and bands.",
+  "keys": {
+   "subband-Transformer": [
+    "subband-Transformer",
+    "row of bands",
+    "every other band",
+    "take turns",
+    "switching",
+    "mixed along both"
+   ],
+   "attention across bands": [
+    "attention",
+    "row of bands",
+    "share information",
+    "take turns",
+    "switching",
+    "mixed along both"
+   ],
+   "alternate": [
+    "take turns",
+    "switching"
+   ]
+  }
+ },
+ {
+  "step": "i8",
+  "text": "The grid now holds rich features, but features are not sound. We need to say, for every bin of the mixture, how much of it belongs to the target instrument. That is mask estimation. What goes in is the final grid from the Transformer blocks, one sequence of feature vectors per band. Each band gets its own small network: an R M S norm, a linear layer with a tanh activation, then a linear layer with a gated linear unit, or G L U. It outputs two masks for that band's bins, one real and one imaginary. The band masks are joined back together along the frequency axis. What comes out is a complex ideal ratio mask: one complex value for every channel, frame and frequency bin, able to change both the size and the phase of each bin.",
+  "keys": {
+   "mask estimation": [
+    "mask estimation",
+    "how much of it belongs",
+    "two masks",
+    "band masks",
+    "ratio mask"
+   ],
+   "GLU": [
+    "gated linear unit",
+    "G L U"
+   ],
+   "complex ideal ratio mask": [
+    "ratio mask",
+    "one real and one imaginary",
+    "complex value"
+   ]
+  }
+ },
+ {
+  "step": "i9",
+  "text": "A mask on its own is only a set of instructions; it still has to be applied to the actual music. What goes in is the complex mask from the last step, together with the mixture's complex spectrogram from the very start. The move is simple: each bin of the mixture is multiplied by the matching value of the mask. Where the target instrument is strong, the mask lets the bin through; where other instruments dominate, it turns the bin down. Because both are complex, the multiplication adjusts the phase as well as the loudness. What comes out is the separated complex spectrogram of the target stem, say the vocals, with the same shape as the mixture's.",
+  "keys": {
+   "multiplied": [
+    "multipl",
+    "lets the bin through"
+   ],
+   "complex spectrogram": [
+    "complex spectrogram",
+    "Because both are complex"
+   ]
+  }
+ },
+ {
+  "step": "i10",
+  "text": "We now have the target instrument as a spectrogram, but nobody can listen to a spectrogram. It has to become sound again. What goes in is the separated complex spectrogram from the masking step. We run the inverse of the short-time Fourier transform, the inverse S T F T. It takes each frame's frequencies, with their phases, turns them back into a short stretch of waveform, and lays the overlapping stretches together. This is why keeping the phase mattered earlier: without it, this step could not rebuild the waveform cleanly. What comes out is the separated stereo waveform for this one segment, the target stem on its own, ready to be joined with its neighbours.",
+  "keys": {
+   "inverse STFT": [
+    "inverse",
+    "turns them back",
+    "rebuild the waveform",
+    "become sound again"
+   ]
+  }
+ },
+ {
+  "step": "i11",
+  "text": "The song was cut into overlapping segments at the start, so after separation we hold many short pieces that cover some moments twice. They must become one song again. What goes in is the separated segments of the whole song, in order. There are two ways to join them. The first is truncate and concatenate: trim the edges of each segment, keep only its middle half, and lay those middles end to end. The second is overlap and average: put each segment back where it came from, and wherever neighbouring segments cover the same moment, take the average of them. Averaging gives a smoother result across the whole song. What comes out is the full-length separated stem, the target instrument for the entire song.",
+  "keys": {
+   "truncate": [
+    "truncate",
+    "trim the edges",
+    "middle half"
+   ],
+   "overlap": [
+    "overlap",
+    "cover some moments twice",
+    "cover the same moment",
+    "where it came from",
+    "Averaging"
+   ],
+   "average": [
+    "average",
+    "Averaging"
+   ]
+  }
+ },
+ {
+  "step": "t1",
+  "text": "Training needs a steady stream of examples, and reading whole songs from disk for every batch is slow. So the paper keeps a store of short clips in memory. What goes in is the training songs, each with its separate stems: vocals, bass, drums and the rest. From a song, we pick a random moment and crop an eight-second segment of every stem. A stem segment is kept only if it is loud enough, so near-silent clips are skipped. These segments go into the dynamic pool, which holds far more clips than one batch needs, so that batches come out varied. The pool is refreshed at every training step, first in, first out: the oldest clips leave as new ones arrive. What comes out is this pool of stem-level segments, ready to be mixed.",
+  "keys": {
+   "dynamic pool": [
+    "pool",
+    "in memory"
+   ],
+   "first-in-first-out": [
+    "first in, first out",
+    "oldest clips"
+   ]
+  }
+ },
+ {
+  "step": "t2",
+  "text": "The training songs give only a limited number of real mixtures. Random mixing builds new ones from the pool, on the fly. What goes in is the pool of stem segments. For each training example we draw a random tuple: a vocal clip, a bass clip, a drum clip and an other clip, often from different songs. Each clip gets a random gain, turned up or down by at most three decibels. Each also has a ten percent chance of being swapped for silence, so the model sometimes meets a mix with a missing instrument. Then the clips are simply added together into one mixture. The parts need not fit together musically. What comes out is a training pair: that mixture, and the clean target stem it contains.",
+  "keys": {
+   "random gain": [
+    "random gain",
+    "decibels"
+   ],
+   "silence": [
+    "silence",
+    "missing instrument"
+   ],
+   "random mixing": [
+    "Random mixing",
+    "random tuple",
+    "added together",
+    "fit together"
+   ]
+  }
+ },
+ {
+  "step": "t3",
+  "text": "To learn, the model needs one number that says how far its output is from the truth. What goes in is the separated waveform the model produced for a training mixture, and the clean reference stem. The loss has two parts. The first compares the two waveforms directly, sample by sample, using the mean absolute error: the average size of the differences. The second compares their complex spectrograms, and does it at several resolutions at once, with short windows that see fine timing and long windows that see fine pitch. Each resolution adds its own mean absolute error. What comes out is one number, the loss, for one target stem, since each stem gets its own model. The window sizes are in the paper.",
+  "keys": {
+   "mean absolute error": [
+    "mean absolute error",
+    "average size of the differences"
+   ],
+   "multi-resolution": [
+    "several resolutions",
+    "Each resolution",
+    "window"
+   ]
+  }
+ },
+ {
+  "step": "t4",
+  "text": "With a loss in hand, the weights have to move to make it smaller. What goes in is the gradients of the loss with respect to every weight. The AdamW optimiser uses them to update the weights, keeping a running sense of each gradient's typical size and gently shrinking every weight a little. Alongside, the paper keeps an exponential moving average of the weights: a slow copy that drifts a little towards the current weights after every step, smoothing out their noise. To save memory and time, training runs in mixed precision, but the Fourier transforms stay in full precision. What comes out is the updated weights and their smoothed average copy.",
+  "keys": {
+   "AdamW": [
+    "AdamW",
+    "update the weights"
+   ],
+   "exponential moving average": [
+    "moving average",
+    "smoothed average",
+    "slow copy"
+   ]
+  }
+ }
+]

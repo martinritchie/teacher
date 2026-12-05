@@ -27,7 +27,10 @@ SHORT_MARKDOWN = (
 SMALL_MODEL = "Qwen/Qwen3-0.6B"  # only its tokenizer is downloaded
 
 
-PHASES = {"# Introduction Writer": "introduction", "# Credits Reader": "credits", "# Contributions Writer": "contributions", "# Notes Writer": "notes", "# Method Planner": "outline", "# Component Detailer": "detail", "# Method Writer": "method", "# Concept Writer": "method", "# Intuition Writer": "intuition", "# Implementation Writer": "implementation", "# Big Picture Writer": "big picture", "# Section Tagger": "tag", "# Topic Finder": "topics", "# Topic Collator": "collate", "# Topic Filer": "file", "# Job Checker": "job", "# Concept Page Writer": "page", "# Pipeline Writer": "pipeline", "# Pipeline Walker": "walk", "# Listener": "reconstruct", "# Method Checker": "check", "# Section Splitter": "split", "# Fact Judge": "judge", "# Leaf Note Taker": "leaf notes", "# Notes Verifier": "notes check", "# Grounding Checker": "grounding", "# Parse Judge": "parse"}  # fmt: skip
+PHASES = {"# Introduction Writer": "introduction", "# Credits Reader": "credits", "# Contributions Writer": "contributions", "# Notes Writer": "notes", "# Method Planner": "outline", "# Component Detailer": "detail", "# Method Writer": "method", "# Concept Writer": "method", "# Intuition Writer": "intuition", "# Implementation Writer": "implementation", "# Big Picture Writer": "big picture", "# Section Tagger": "tag", "# Topic Finder": "topics", "# Topic Collator": "collate", "# Topic Filer": "file", "# Job Checker": "job", "# Concept Page Writer": "page", "# Pipeline Writer": "pipeline", "# Pipeline Walker": "walk", "# Listener": "reconstruct", "# Method Checker": "check", "# Section Splitter": "split", "# Fact Judge": "judge", "# Leaf Note Taker": "leaf notes", "# Notes Verifier": "notes check", "# Grounding Checker": "grounding", "# Parse Judge": "parse", "# Topic Judge": "about", "# Key Finder": "keys", "# Step Writer": "step writer", "# Yes No Judge": "yes no", "# Coverage Checker": "coverage"}  # fmt: skip
+
+
+PHASES |= {"# Inference Walker": "inference walk", "# Training Walker": "training walk", "# Data Walker": "data walk", "# Step Matcher": "step match", "# Step Refiner": "refine", "# Gap Checker": "gap", "# Gap Placer": "place", "# Loss Checker": "has loss", "# Loss Finder": "loss"}  # fmt: skip
 
 
 DIGITS = "zero one two three four five six seven eight nine".split()
@@ -80,6 +83,10 @@ class Calls(list):
     served: str = ""  # the model the script server was started with
     server: list = []  # the vLLM command it was started with
     settings: dict = {}  # model settings of each phase
+    picks: list[str] = []  # the anchors the topic judge says yes to; default none
+    terms: list[
+        list[str]
+    ] = []  # the key finder's terms, in order; default the first long word of the blocks
 
     def of(self, phase):
         return [c for c in self if c.phase == phase]
@@ -254,3 +261,13 @@ MINERU_RESULT = {"pages": [
         _block("paragraph_title", 4, "4. REFERENCES"), _block("ref_text", 5, "[1] Someone."),
     ]},
 ]}  # fmt: skip
+
+
+# A step-writer reply that passes every code check: the problem first, no numbers, in the word budget.
+SEGMENT = (
+    "Without this step the model would see raw samples it cannot compare. "
+    + "So the step turns what comes in into a plainer form and hands it on. " * 7
+)
+
+
+PHASES |= {"# Forward Pass Rebuilder": "rebuild"}  # fmt: skip
