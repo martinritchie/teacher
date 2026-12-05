@@ -3,5 +3,5 @@
 {% endfor %}</glossary>
 
 <outline>
-{% for c in outline %}- {{ c.name }}{% if c.purpose %}: {{ c.purpose }}{% endif %}
+{% for c in outline %}- {{ c.name }}{% if c.inside %} (a piece of {{ c.inside }}){% endif %}{% if c.purpose %}: {{ c.purpose }}{% endif %}
 {% endfor %}</outline>

@@ -16,16 +16,21 @@ class Paper:
     name: str
     markdown: str
     front: str = ""  # the first page (title, authors, affiliations, first-page footnotes), or a post's byline and start
+    structure: dict | None = (
+        None  # MinerU's typed blocks, page by page (ParseResult.to_dict()), for a PDF
+    )
 
 
 def read_source(source: str) -> Paper:
     """A PDF path, PDF URL, arXiv abs URL, blog post URL or Markdown file, as Markdown without the references."""
     if source.endswith(".md") and not _is_url(source):
-        markdown = Path(source).read_text()
+        markdown, structure = Path(source).read_text(), None
         front = markdown[:FRONT_CHARS]
     else:
         data = _fetch(source)
-        markdown = _pdf_to_markdown(data) if _is_pdf(data) else _html_to_markdown(data)
+        markdown, structure = (
+            _read_pdf(data) if _is_pdf(data) else (_html_to_markdown(data), None)
+        )
         front = (
             _first_page(data)
             if _is_pdf(data)
@@ -33,7 +38,9 @@ def read_source(source: str) -> Paper:
         )
     if not markdown.strip():
         raise typer.BadParameter(f"No text found in {source}")
-    return Paper(_name_from(source), _cut_references(markdown), front[:FRONT_CHARS])
+    return Paper(
+        _name_from(source), _cut_references(markdown), front[:FRONT_CHARS], structure
+    )
 
 
 def _first_page(data: bytes) -> str:
@@ -85,8 +92,8 @@ def _is_pdf(data: bytes) -> bool:
     return data[:4] == b"%PDF"
 
 
-def _pdf_to_markdown(data: bytes) -> str:
-    """MinerU's vision model on an in-process vLLM engine. Frees the GPU when done."""
+def _read_pdf(data: bytes) -> tuple[str, dict]:
+    """Markdown and typed blocks, from MinerU's vision model on an in-process vLLM engine. Frees the GPU when done."""
     import torch
     from mineru import parse
     from mineru.config import VlmConfig
@@ -95,10 +102,10 @@ def _pdf_to_markdown(data: bytes) -> str:
     with tempfile.NamedTemporaryFile(suffix=".pdf") as f:
         f.write(data)
         f.flush()
-        markdown = parse(f.name, vlm_config=VlmConfig(engine="vllm")).markdown()
+        result = parse(f.name, vlm_config=VlmConfig(engine="vllm"))
     shutdown_cached_models()
     torch.cuda.empty_cache()
-    return _drop_figures(markdown)
+    return _drop_figures(result.markdown()), result.to_dict()
 
 
 def _drop_figures(markdown: str) -> str:

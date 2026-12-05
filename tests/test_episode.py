@@ -257,10 +257,10 @@ def test_part_sources_stop_at_the_size_limit(llm, tts, tmp_path, monkeypatch):
 
 
 def test_word_targets_come_from_the_outline_capped(llm, tts, tmp_path):
-    """Each part's word target is the outline's, capped at three hundred words; a long --minutes does not pad them."""
-    llm.components = [component(1, [1], 100), component(2, [2], 500)]
+    """Each part's word target is the outline's, capped at four hundred words; a long --minutes does not pad them."""
+    llm.components = [component(1, [1], 100), component(2, [2], 600)]
     run(PDF, "--out", tmp_path, "--no-audio", "--minutes", 60)
-    assert targets(llm) == [100, 300]
+    assert targets(llm) == [100, 400]
 
 
 def test_minutes_shrinks_the_targets_to_fit(llm, tts, tmp_path):
@@ -292,3 +292,64 @@ def test_run_with_a_claude_model_chunks_with_the_local_tokenizer(
         "claude-sonnet-5-5"
     }  # no vLLM server was started
     assert unit == [SCRIPT_MODEL]
+
+
+def test_a_paper_with_structure_is_planned_from_its_wiki(
+    llm, tts, tmp_path, monkeypatch
+):
+    """With MinerU's typed blocks, the method comes from a wiki of the paper: no notes, planner or detailer; one
+    chapter per part, in the pipeline's order, each written from its page and its own sections' text."""
+    from teacher import source
+    from teacher.testing import MINERU_RESULT, SHORT_MARKDOWN
+
+    monkeypatch.setattr(
+        source, "_read_pdf", lambda data: (SHORT_MARKDOWN.read_text(), MINERU_RESULT)
+    )
+    run(PDF, "--out", tmp_path, "--no-audio")
+    assert not llm.of("notes") and not llm.of("outline") and not llm.of("detail")
+    assert [t for t, _ in chapters((tmp_path / f"{PDF.stem}.md").read_text())][3:] == ["The big picture", "Part 3", "Part 2.1.1", "Part 2.1", "Part 2"]  # fmt: skip
+    first = llm.of("method")[0]
+    assert (
+        "Purpose: What 4." in first.prompt
+        and source_of(first) == "## 3 RESULTS\n\nIt works."
+    )
+
+
+def test_each_step_of_the_walk_is_covered_by_the_page_of_its_part(
+    llm, tts, tmp_path, monkeypatch
+):
+    """The walker follows the data from input to result; each step goes to one part, whose page must cover it."""
+    from teacher import source
+    from teacher.testing import MINERU_RESULT, SHORT_MARKDOWN
+
+    monkeypatch.setattr(
+        source, "_read_pdf", lambda data: (SHORT_MARKDOWN.read_text(), MINERU_RESULT)
+    )
+    run(PDF, "--out", tmp_path, "--no-audio")
+    assert len(llm.of("walk")) == 1
+    assert (
+        sum("the transform in" in block(c.prompt, "covers") for c in llm.of("page"))
+        == 1
+    )
+
+
+def test_a_part_inside_another_follows_it_and_is_left_out_of_the_pipeline(
+    llm, tts, tmp_path, monkeypatch
+):
+    """The collator may put a part inside another. The pipeline orders the top-level parts only; a part's pieces
+    come straight after it, and its page is told what they are."""
+    from teacher import source
+    from teacher.testing import MINERU_RESULT, SHORT_MARKDOWN
+
+    monkeypatch.setattr(
+        source, "_read_pdf", lambda data: (SHORT_MARKDOWN.read_text(), MINERU_RESULT)
+    )
+    llm.inside = {"part 2.1.1": "part 2.1"}
+    run(PDF, "--out", tmp_path, "--no-audio")
+    assert [t for t, _ in chapters((tmp_path / f"{PDF.stem}.md").read_text())][4:] == ["Part 3", "Part 2.1", "Part 2.1.1", "Part 2"]  # fmt: skip
+    assert 'name="part 2.1.1"' not in llm.of("pipeline")[0].prompt
+    pieces = [
+        block(c.prompt, "pieces") for c in llm.of("page") if "<pieces>" in c.prompt
+    ]
+    assert pieces == ["- part 2.1.1: Does."]
+    assert "three pieces" in (tmp_path / f"{PDF.stem}.md").read_text()

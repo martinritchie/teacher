@@ -14,12 +14,16 @@ from pydantic_ai.models import Model
 from teacher.llm import Problems, agent, ask, ask_until
 from teacher.tts import MAX_NUMBERS, NUMBER, spell_numbers, unspoken
 
-MAX_PART_WORDS = 300  # a longer part pads; --minutes only ever shortens
+MAX_PART_WORDS = (
+    400  # a chapter is three calls; a longer one pads. --minutes only ever shortens
+)
 # About 4k tokens of source per part; keeps the checker inside its window.
 MAX_SOURCE_CHARS = 16000
 # Whether a listener and a checker review each part before a rewrite. With CHECK_PARTS False only symbols that code
 # cannot spell (1/n, Greek letters) send a part back. Set by evals: see README, "The part loop".
 CHECK_PARTS = False
+# Whether the three chapter writers see the part's source text, or only its page (the checker always does).
+WRITER_SOURCE = True
 
 
 class Term(BaseModel):
@@ -68,6 +72,10 @@ class Detail(BaseModel):
 
 class Component(Detail):
     name: str = Field(description="A name from the glossary.")
+    inside: str = Field(
+        default="",
+        description="The component this one is a piece of, by its name; empty if it is not inside another.",
+    )
     chunks: list[int] = Field(
         description="Numbers of the sections that describe this component, most important first."
     )
@@ -157,14 +165,60 @@ MOVES = {
 _moves = {m: agent(f"part/{m}") for m in MOVES}
 
 
+ANALOGY = re.compile(r"\b(imagine|think of|picture (?:it|this|each)|(?:it'?s|is|are|works|acts) (?:just )?like|like (?:an?|weaving|slicing|cutting) |as if|slices? of an?|tapestry|jigsaw|puzzle)", re.I)  # fmt: skip
+FILLER = re.compile(r"\b(crucial|at the heart of|plays? an? (?:key|vital|central|crucial|important) role|without (?:it|this),? the model (?:would|might|could) (?:struggle|miss|lose|not)|more reliable|robust and efficient|state[- ]of[- ]the[- ]art)", re.I)  # fmt: skip
+SYMBOLIC = re.compile(
+    r"\s*\([^()]*[×_^=\\][^()]*\)"
+)  # "(C×T×F_n)": a shape or formula in brackets
+
+
 def explain(brief: Brief, parts: list[str], llm: Model) -> str:
     """A chapter in three narrow calls, each continuing the last: the concept and why, the intuition, then a
-    naive implementation. Each is checked for symbols, letter shapes and too many numbers."""
+    naive implementation. The intuition is skipped for a part with no worked example on its page, or with at
+    most one step (such as a standard transform). Each call is checked for symbols, letter shapes, too many
+    numbers and sentences the chapter already said; analogies and filler claims are cut in code."""
     done: list[str] = []
     for move, share in MOVES.items():
-        values = dict(brief) | {"previous": _previous([*parts, *done]), "chapter": "\n\n".join(done), "words": max(round(brief.words * share), 20)}  # fmt: skip
-        done.append(ask_until(_moves[move], llm, spoken_problems, clean=spell_numbers, **values).strip())  # fmt: skip
+        if move == "intuition" and (
+            not brief.component.intuition or len(brief.component.steps) <= 1
+        ):
+            continue
+        values = dict(brief) | {"source": brief.source if WRITER_SOURCE else "", "previous": _previous([*parts, *done]), "chapter": "\n\n".join(done), "words": max(round(brief.words * share), 20)}  # fmt: skip
+        done.append(ask_until(_moves[move], llm, lambda text: _problems(text, done), clean=_clean, **values).strip())  # fmt: skip
     return "\n\n".join(d for d in done if d)
+
+
+def _clean(text: str) -> str:
+    """What code can fix without a rewrite: sentences with an analogy the paper does not make or a filler claim
+    are cut, a bracketed symbol expression is said as such, and numbers are spelled out."""
+    sentences = re.split(r"(?<=[.!?])\s+", text.strip())
+    kept = " ".join(
+        s for s in sentences if not ANALOGY.search(s) and not FILLER.search(s)
+    )
+    return spell_numbers(SYMBOLIC.sub(" (a shape the paper gives in symbols)", kept))
+
+
+def _problems(text: str, earlier: list[str]) -> list[str]:
+    return spoken_problems(text) + _repeats(text, earlier)
+
+
+def _repeats(text: str, earlier: list[str]) -> list[str]:
+    """Sentences this part repeats, nearly word for word, from earlier in the chapter."""
+    said = {_words(s) for e in earlier for s in re.split(r"(?<=[.!?])\s+", e)}
+    again = [
+        s
+        for s in re.split(r"(?<=[.!?])\s+", text)
+        if len(s.split()) > 5 and _words(s) in said
+    ]
+    return (
+        [f"Do not repeat what the chapter already said: {' '.join(again)[:300]}"]
+        if again
+        else []
+    )
+
+
+def _words(sentence: str) -> str:
+    return " ".join(re.findall(r"[a-z]+", sentence.lower()))
 
 
 def spoken_problems(text: str) -> list[str]:

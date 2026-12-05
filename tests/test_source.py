@@ -73,6 +73,6 @@ def test_mineru_converts_the_pdf_as_the_unit_tests_assume():
     """Real MinerU on the GPU. The unit tests read tests/data/calm.md in its place; this keeps that file honest.
     If MinerU's output changes, save the new output there."""
     headings = lambda md: re.findall(r"(?m)^#+ .*", md)  # noqa: E731
-    assert headings(source._pdf_to_markdown(PDF.read_bytes())) == headings(
+    assert headings(source._read_pdf(PDF.read_bytes())[0]) == headings(
         PDF_MARKDOWN.read_text()
     )

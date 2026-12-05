@@ -111,7 +111,7 @@ def _unit(monkeypatch):
         results, "LOG", Path(tempfile.mkdtemp()) / "log.jsonl"
     )  # never the repo's eval log
     monkeypatch.setattr(
-        source, "_pdf_to_markdown", lambda data: SHORT_MARKDOWN.read_text()
+        source, "_read_pdf", lambda data: (SHORT_MARKDOWN.read_text(), None)
     )
     tokenizers = []
 
@@ -134,7 +134,7 @@ def _llm(monkeypatch):
     calls.credits = []
     calls.details, calls.splits, calls.verdict, calls.started = [], {}, "stated", 0
     calls.gaps, calls.quote, calls.unsupported = [], None, []
-    calls.settings, calls.components = {}, None
+    calls.settings, calls.components, calls.inside = {}, None, {}
 
     def reply(messages, info: AgentInfo, model: str):
         if calls.error:
@@ -161,8 +161,16 @@ def _llm(monkeypatch):
             "notes check": lambda: json.dumps({"problems": calls.gaps.pop(0) if calls.gaps else []}),
             "grounding": lambda: json.dumps({"problems": calls.unsupported.pop(0) if calls.unsupported else []}),
             "split": lambda: json.dumps({"subsections": [{"title": t, "starts_with": w} for t, w in calls.splits.get(block(prompt, "path").split(" > ")[-1], calls.splits.get("*", []))]}),
-            "detail": lambda: (lambda d: d if isinstance(d, str) else json.dumps(d))(calls.details.pop(0) if calls.details else {"purpose": f"Purpose {k}.", "inputs": "x", "steps": [f"Detailed step {k}."], "outputs": "y"}),
+            "detail": lambda: (lambda d: d if isinstance(d, str) else json.dumps(d))(calls.details.pop(0) if calls.details else {"purpose": f"Purpose {k}.", "intuition": f"Example {k}.", "inputs": "x", "steps": [f"Detailed step {k}.", "Then hand it on."], "outputs": "y"}),
             "big picture": lambda: BIG_PICTURE,
+            "tag": lambda: json.dumps({"kind": "method", "about": "About."}),
+            "topics": lambda: json.dumps({"topics": [{"name": f"name {k}", "summary": "Does."}]}),
+            "collate": lambda: json.dumps({"parts": [{"name": f"part {s}", "summary": "Does.", "sections": [s], "pieces": [c for c, p in calls.inside.items() if p == f"part {s}"]} for s in re.findall(r"(?m)^## (\S+)", prompt)]}),
+            "file": lambda: json.dumps({"part": re.findall(r"(?m)^- (.+?)(?: \(a piece of .+?\))?: ", prompt)[0]}),
+            "job": lambda: json.dumps({"job": False}),
+            "walk": lambda: json.dumps({"steps": [{"name": "the transform in", "does": "Turns the input into features.", "anchor": "p0.b0"}]}),
+            "page": lambda: json.dumps({"what": f"What {k}.", "why": "", "why_quote": "", "intuition": "Picture.", "inputs": "x", "outputs": "y", "hands_to": [], "steps": [f"Page step {k}.", "Then hand it on."], "terms": [{"name": "the code", "meaning": "A vector."}], "numbers": [], "sources": []}),
+            "pipeline": lambda: json.dumps({"order": list(reversed(re.findall(r'<part name="([^"]+)">', prompt))), "links": [], "result": ""}),
             "intuition": lambda: f"Intuition {spelled(k)}.",
             "implementation": lambda: f"Implementation {spelled(k)}.",
             "method": lambda: calls.parts.pop(0) if calls.parts else f"Part {spelled(k)}.",

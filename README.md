@@ -184,6 +184,22 @@ uv sync
 
 Model weights download on first use: MinerU's to `~/.mineru`, the others to `~/.cache/huggingface`. Each vLLM engine compiles on its first start, which takes a few minutes; later starts take about 30 s to 2 min. Server logs are written next to each command's outputs (see [Outputs](#outputs)).
 
+## A wiki of the paper (in progress)
+
+`teacher run` plans the method from short notes on each section, and in one call does too much: it misses method text outside the architecture sections, such as a system overview or a training data step. `teacher wiki <source>` builds a structured view of one paper to plan from instead, after [Karpathy's LLM Wiki](https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f):
+
+1. **Structure, not Markdown.** MinerU's typed blocks (text, equation, algorithm, table and figure captions, footnotes) are kept, not flattened (`Paper.structure`). Code builds the section tree from heading numbers (`paper.py`), and every block gets an anchor such as `p2.b7`. The structure is cached in `out/wiki/<name>/structure.json`, so a rerun skips MinerU.
+2. **Narrow calls** (`wiki.py`, prompts in `prompts/wiki/`): each section is tagged method, context or evaluation; each method section lists the topics it covers (**find topics**); one call collates them into three to eight top-level parts from the outline, where a part can be inside another, following the paper's own nesting (**collate topics into parts**); each topic is filed under one part by its own call, whose answer can only be a part's name (**file each topic under a part**); one call walks the data from raw input to final result, and each step is filed under a part too; each part gets a page from the full text of its sections (what it does, why with a quote, an intuition, inputs and outputs, what it hands to, a naive implementation, terms, numbers, anchors), where a part with parts inside it gets the overview and they get the detail; one call orders the top-level parts as data flows through them.
+3. **Checks in code**: every method section is on some page, every topic was filed, the nesting has no loops or unknown parts, every anchor is in the part's sections, every link is to a part, every reason is quoted from the source (or dropped), and every top-level part is in the pipeline.
+
+It writes `index.md`, `pipeline.md`, `parts/<part>.md` and `sections/<id>.md` in `out/wiki/<name>/`.
+
+`teacher run` plans from the wiki whenever the source has MinerU's structure (a PDF): the notes, planner and detailer are skipped, the parts are the chapters, top-level parts in pipeline order and each followed by the parts inside it, each page is its chapter's brief and each part's sections its source, and 1,100 words are shared out across the chapters by source length. A blog post still goes through the notes and planner. The read source is cached in `<out>/<name>.source.json`, so a rerun skips MinerU.
+
+Choosing parts took several tries, because one broad call varies from run to run. The collator lists each part's sections and is asked again if a method section is in none; each topic is filed only among the parts covering its section, or "none of these", which a yes/no call must confirm is a pipeline job (preparing the input, turning the output into the result, a loss, training data) before it becomes a part; parts that are only settings, setup, analyses or theorems are dropped; each page must cover the topics filed under it. In the chapters, sentences with an analogy ("imagine", "like a tapestry") or a filler claim ("crucial", "at the heart of") are cut in code, since asking for a rewrite did not hold.
+
+On the recall eval (kept judged by an idea's gist), eight wiki runs averaged about 16 of 37 key ideas kept and 28 said, against 17 kept and 23 said for the published episodes: the wiki chapters say more of the method, but the difference in what a retelling keeps is within the run-to-run noise (two to three ideas).
+
 ## Iterating on prompts
 
 A full `teacher run` takes a quarter of an hour or more. To change a prompt and see the effect in minutes:

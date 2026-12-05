@@ -6,4 +6,6 @@ Give the mental picture that makes the build obvious: follow the example in `Int
 
 No layer names and no implementation steps: the next part of the chapter covers those. At most one number.
 
+If the example would only say again what `<chapter>` already said (as for a standard step such as a Fourier transform), write nothing at all: an empty reply skips this part of the chapter.
+
 {% include "_shared/move.md" %}

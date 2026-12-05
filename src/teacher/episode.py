@@ -17,6 +17,8 @@ from pydantic import BaseModel, Field
 from pydantic_ai.models import Model
 
 from teacher.judge import _quoted
+from teacher.paper import Section
+from teacher.wiki import Wiki, build
 from teacher.llm import agent, ask, ask_until, parallel
 from teacher.part import (
     MAX_PART_WORDS,
@@ -125,10 +127,16 @@ def split_into_chunks(markdown: str, model: str, max_tokens: int) -> list[str]:
 
 
 def write_episode(
-    markdown: str, front: str, chunks: list[str], llm: Model, minutes: int
+    markdown: str,
+    front: str,
+    chunks: list[str],
+    llm: Model,
+    minutes: int,
+    sections: list[Section] | None = None,
 ) -> str:
-    """The script, as Markdown chapters; every call goes to the trace, if one is open (llm.start_trace). The
-    section notes are written while the opening is, since they do not depend on what was heard."""
+    """The script, as Markdown chapters; every call goes to the trace, if one is open (llm.start_trace). With the
+    paper's section tree, the method is planned from a wiki of it (wiki.py); otherwise from notes on each chunk.
+    Either is made while the opening is written, since it does not depend on what was heard."""
 
     def opening() -> list[tuple[str, str]]:
         """The paper's name and authors, its contributions, then an introduction that ties them together."""
@@ -153,11 +161,26 @@ def write_episode(
     def all_notes() -> list[str]:
         return parallel(lambda c: ask(_section_notes, llm, chunk=c), chunks)
 
-    chapters, notes = parallel(lambda job: job(), [opening, all_notes])
+    def the_wiki() -> Wiki | None:
+        return build(sections, llm) if sections else None
+
+    chapters, notes, wiki = parallel(
+        lambda job: job(), [opening, lambda: [] if sections else all_notes(), the_wiki]
+    )
     heard = "\n\n".join(text for _, text in chapters)
-    headings = [_headings(c) for c in chunks]
-    method = ask(_planner, llm, notes=notes, headings=headings, heard=heard)
-    big_picture, parts = _how_it_works(method, chunks, heard, minutes, llm)
+    if wiki and wiki.parts:
+        method, sources = _from_wiki(wiki)
+    else:
+        notes = notes or all_notes()
+        method = ask(
+            _planner,
+            llm,
+            notes=notes,
+            headings=[_headings(c) for c in chunks],
+            heard=heard,
+        )
+        method, sources = _detail(method, chunks, llm)
+    big_picture, parts = _how_it_works(method, sources, heard, minutes, llm)
     chapters.append(("The big picture", big_picture))
     chapters += [(c.name[:1].upper() + c.name[1:], p) for c, p in zip(method.components, parts)]  # fmt: skip
     return "\n\n".join(f"## {title}\n\n{text}" for title, text in chapters if text)
@@ -228,33 +251,66 @@ def _credits(front: str, llm: Model) -> str:
     return "\n\n".join(filter(None, [title and f"{title}.", " ".join(lines), thanks]))
 
 
-def _how_it_works(
-    method: Method, chunks: list[str], heard: str, minutes: int, llm: Model
-) -> tuple[str, list[str]]:
-    """The big picture, then one chapter per component. Each component's mechanism is first rewritten from its
-    sections, all at once; a reason the source does not give is dropped. The big picture is written from those
-    checked components, so it cannot skip a step; the chapters are written in order, each continuing the last.
-    Word targets are the planner's, shrunk to fit what is left of `minutes` and capped."""
+def _detail(method: Method, chunks: list[str], llm: Model) -> tuple[Method, list[str]]:
+    """Each component's mechanism rewritten from its sections, all at once; a reason the source does not give is
+    dropped. Also each component's source text."""
+    sources = [_source(c.chunks, chunks) for c in method.components]
 
-    def detailed(c: Component) -> Component:
+    def detailed(k: int) -> Component:
+        c = method.components[k]
         fallback = Detail(**c.model_dump(include=set(Detail.model_fields)))
-        source = _source(c.chunks, chunks)
-        d = ask(_detailer, llm, fallback, glossary=method.glossary, outline=method.components, component=c, source=source)  # fmt: skip
-        d = d if _quoted(d.why_quote, source) else d.model_copy(update={"why": ""})
+        d = ask(_detailer, llm, fallback, glossary=method.glossary, outline=method.components, component=c, source=sources[k])  # fmt: skip
+        d = d if _quoted(d.why_quote, sources[k]) else d.model_copy(update={"why": ""})
         return c.model_copy(update=d.model_dump())
 
-    components = parallel(detailed, method.components)
-    picture = ask_until(_big_picture, llm, spoken_problems, clean=spell_numbers, heard=heard, glossary=method.glossary, components=components)  # fmt: skip
+    return method.model_copy(
+        update={"components": parallel(detailed, range(len(sources)))}
+    ), sources
+
+
+METHOD_WORDS = 1100  # the method chapters' total, about eight minutes; longer is heard but not kept
+
+
+def _from_wiki(wiki: Wiki) -> tuple[Method, list[str]]:
+    """The method as the wiki's parts in reading order (a part, then the parts inside it), each page a component,
+    with its sections' text as its source; the glossary is every page's terms, once each. METHOD_WORDS is shared out by each source's length."""
+    order = wiki.ordered()
+    sources = ["\n\n".join(f"## {s.number} {s.title}\n\n{s.text()}" for s in wiki.homes[k])[:MAX_SOURCE_CHARS] for k in order]  # fmt: skip
+    weights = [
+        len(src.split()) ** 0.5 for src in sources
+    ]  # longer sources get more words, but not in proportion
+    words = [
+        min(max(round(METHOD_WORDS * w / sum(weights)), 120), MAX_PART_WORDS)
+        for w in weights
+    ]
+    components = [Component(name=wiki.parts[k].name, inside=wiki.parts[k].inside, purpose=p.what, why=p.why, why_quote=p.why_quote, intuition=p.intuition, inputs=p.inputs,
+                            outputs=p.outputs, steps=p.steps, chunks=[], words=w)
+                  for k, p, w in ((k, wiki.pages[k], w) for k, w in zip(order, words))]  # fmt: skip
+    terms = {t.name.lower(): Term(name=t.name, symbol=None, meaning=t.meaning) for k in order for t in wiki.pages[k].terms}  # fmt: skip
+    numbers = [n for k in order for n in wiki.pages[k].numbers]
+    return Method(
+        glossary=list(terms.values()), components=components, key_numbers=numbers
+    ), sources
+
+
+def _how_it_works(
+    method: Method, sources: list[str], heard: str, minutes: int, llm: Model
+) -> tuple[str, list[str]]:
+    """The big picture, then one chapter per component. The big picture is written from the checked components,
+    so it cannot skip a step; the chapters are written in order, each continuing the last. Word targets shrink to
+    fit what is left of `minutes`, and are capped."""
+    components = method.components
+    picture = ask_until(_big_picture, llm, spoken_problems, clean=spell_numbers, heard=heard, glossary=method.glossary, components=[c for c in components if not c.inside])  # fmt: skip
     big_picture = f"{_overview(method)}\n\n{picture.strip()}"
     heard += f"\n\n{big_picture}"
     budget = minutes * WORDS_PER_MINUTE - len(heard.split())
     scale = min(1, max(budget, 0) / max(sum(c.words for c in components), 1))
     parts: list[str] = []
-    for c in components:
+    for c, source in zip(components, sources):
         brief = Brief(
             component=c,
             outline=components,
-            source=_source(c.chunks, chunks),
+            source=source,
             words=max(min(round(c.words * scale), MAX_PART_WORDS), 80),
             heard=heard,
             glossary=method.glossary,
@@ -283,7 +339,7 @@ def _headings(chunk: str) -> str:
 
 
 def _overview(method: Method) -> str:
-    names = [c.name for c in method.components]
+    names = [c.name for c in method.components if not c.inside]
     return f"Here is how it works. The method has {_number(len(names))} piece{'s' * (len(names) > 1)}: {_listed(names)}."
 
 
