@@ -67,5 +67,6 @@ def structure_problems(steps, segments, blocks_by_step, source_text) -> list[str
 
 One command each, printing a short pass/fail table; details in `out/intrinsic/<eval>-<stamp>.md`. Gold is in
 `evals/gold/<paper>/` (user-checked; never edit it without the user): `structure.json` (the parse), `walk.json`,
-`lookup.json`, `writer.json`, `script.json`. Gold steps may omit `phase` (it follows from the id prefix). Steps marked `"optional": true` count when matched but are not required.
+`lookup.json`, `writer.json`, `script.json`, `details.json` (the implementable details per gold step, a draft
+for the user to check; `teacher rebuild` reports depth from it). Gold steps may omit `phase` (it follows from the id prefix). Steps marked `"optional": true` count when matched but are not required.
 Each eval module is `teacher/intrinsic/<eval>.py` with `run(gold: Path, llm, repeat: int) -> list[Row]`.

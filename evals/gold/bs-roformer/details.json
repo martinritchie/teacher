@@ -1,0 +1,18 @@
+{
+ "_status": "DRAFT, not yet checked by the user. The implementable details a listener needs per gold walk step; exact sizes may be left to the paper. Used by `teacher rebuild` (depth) and `teacher intrinsic writer`.",
+ "i1": ["the song is cut into fixed-length segments (eight seconds)", "neighbouring segments overlap (a hop of half a segment)", "each segment is separated on its own"],
+ "i2": ["each channel of the segment goes through a short-time Fourier transform", "the result is a complex spectrogram: frames by frequency bins, per channel", "the complex values keep both magnitude and phase"],
+ "i3": ["the frequency axis is split into non-overlapping subbands", "the subbands have uneven widths: narrow at low frequencies, wider at high frequencies", "together the subbands cover every frequency bin", "the band layout is fixed in advance, not learned"],
+ "i4": ["each subband has its own small network, not one shared across bands", "that network is a normalisation (RMSNorm) then a linear layer", "it maps each frame of the band (real and imaginary parts of all channels and bins) to a feature vector of one shared size", "after this every band has the same feature size whatever its width"],
+ "i5": ["the per-band feature sequences are stacked along a new band axis", "the result is a grid with a time axis, a band axis and a feature axis"],
+ "i6": ["a Transformer layer attends along time, within each band separately", "bands (and batch items) are folded together so each band's frames form one sequence", "the layer is a normalisation, self-attention, then a feedforward network, each with a residual connection", "rotary position embeddings (RoPE) are applied to the queries and keys"],
+ "i7": ["a second Transformer layer attends across bands, within each frame", "frames (and batch items) are folded together so each frame's bands form one sequence", "it has the same layer design as the time layer, with its own rotary position embedding", "time and band layers alternate, stacked over many blocks", "RoPE is used because positions must survive the repeated switching between axes"],
+ "i8": ["each band gets its own small network that turns its features back into a mask", "that network is a normalisation, a layer with a tanh, then a layer with a gated linear unit (GLU)", "it outputs a real and an imaginary mask for that band's bins", "the band masks are joined along frequency into one complex mask for the whole spectrogram"],
+ "i9": ["the complex mask is multiplied element by element with the mixture's complex spectrogram", "the product is the target source's spectrogram, magnitude and phase"],
+ "i10": ["an inverse STFT turns the separated spectrogram back into a waveform"],
+ "i11": ["the separated segments are joined back into a full song", "the overlapping parts are either averaged, or trimmed and concatenated"],
+ "t1": ["a pool of short single-stem segments is kept in memory", "segments are cropped at random moments from songs", "near-silent segments are skipped (a loudness threshold)", "the pool is larger than a batch and is refreshed first-in-first-out each step"],
+ "t2": ["each training example mixes one segment of each stem, drawn at random from the pool, possibly from different songs", "each stem gets a random gain", "each stem is sometimes replaced by silence", "the stems are added together to make the mixture; the target stem is the reference"],
+ "t3": ["the loss compares the predicted waveform with the reference waveform by mean absolute error", "it adds mean absolute errors between complex spectrograms at several STFT resolutions"],
+ "t4": ["the weights are updated with AdamW", "the learning rate decays in steps", "an exponential moving average of the weights is kept"]
+}
